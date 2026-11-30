@@ -307,23 +307,12 @@ function registerAiPlace(cityId: string, title: string, kind: string, tip: strin
   return place;
 }
 
-/** AI 行程块标题 → 地点库真实地点（精确命中优先；宽松匹配按「包含」且长度最贴近的） */
+/** Only unique exact normalized names can inherit a catalog location. */
 function matchRealPlace(cityId: string, title: string): Place | undefined {
   const t = normName(title);
   if (t.length < 2) return undefined;
-  let best: { place: Place; score: number; dist: number } | null = null;
-  for (const raw of placesOfCity(cityId as CityId)) {
-    const n = normName(raw.name);
-    if (n.length < 2) continue;
-    // 0 = 精确同名；1 = 地点名是标题子串（标题更长）；2 = 标题是地点名子串（地点更长）
-    const score = t === n ? 0 : t.includes(n) ? 1 : n.includes(t) ? 2 : -1;
-    if (score < 0) continue;
-    const dist = Math.abs(n.length - t.length);
-    if (!best || score < best.score || (score === best.score && dist < best.dist)) {
-      best = { place: toTripPlace(raw), score, dist };
-    }
-  }
-  return best?.place;
+  const matches = placesOfCity(cityId as CityId).filter(raw => normName(raw.name) === t);
+  return matches.length === 1 ? toTripPlace(matches[0]) : undefined;
 }
 
 /** 把到访城市的真实地点登记进展示视图（地图与照片才找得到点） */
