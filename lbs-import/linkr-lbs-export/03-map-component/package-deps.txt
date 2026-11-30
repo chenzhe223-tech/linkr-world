@@ -1,0 +1,11 @@
+# RouteMapGL 运行依赖（npm install --save）
+react >= 17
+react-dom >= 17
+prop-types ^15.8.1
+
+# 说明：
+# 1. 腾讯地图 JSAPI GL 由组件运行时动态加载 script（https://map.qq.com/api/gljs），
+#    无需安装任何 npm 地图 SDK 包。
+# 2. 若项目使用 TypeScript，PropTypes 可替换为 TS 类型定义（组件文件内已有 JSDoc 注释，
+#    直接删除 prop-types 依赖并按 props 注释补 .d.ts 即可）。
+# 3. 文件为 .jsx 语法（保存为 .tsx 时需把 PropTypes 校验替换为类型注解）。

@@ -1,0 +1,540 @@
+{
+  "destination": "腾冲 → 丽江",
+  "days": [
+    {
+      "index": 0,
+      "date": "2026-12-08",
+      "city": "腾冲",
+      "theme": "抵达·和顺古镇初探"
+    },
+    {
+      "index": 1,
+      "date": "2026-12-09",
+      "city": "腾冲",
+      "theme": "火山·湿地·银杏村轻徒步"
+    },
+    {
+      "index": 2,
+      "date": "2026-12-10",
+      "city": "腾冲",
+      "theme": "热海温泉·滇西人文记忆"
+    },
+    {
+      "index": 3,
+      "date": "2026-12-11",
+      "city": "腾冲→丽江",
+      "theme": "大交通日·丽江古城慢逛"
+    },
+    {
+      "index": 4,
+      "date": "2026-12-12",
+      "city": "丽江",
+      "theme": "玉龙雪山·文海村高山草甸"
+    },
+    {
+      "index": 5,
+      "date": "2026-12-13",
+      "city": "丽江",
+      "theme": "束河·白沙轻徒步·返程"
+    }
+  ],
+  "items": [
+    {
+      "dayIndex": 0,
+      "time": "10:30",
+      "name": "国内→腾冲驼峰机场（航班待核实）",
+      "kind": "交通",
+      "durationMin": 90,
+      "costCNY": 0,
+      "status": "check"
+    },
+    {
+      "dayIndex": 0,
+      "time": "11:30",
+      "name": "机场→和顺古镇（打车约20分钟）",
+      "kind": "交通",
+      "durationMin": 30,
+      "costCNY": 50,
+      "status": "check"
+    },
+    {
+      "dayIndex": 0,
+      "time": "12:00",
+      "name": "和顺古镇景区",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 25.00695,
+      "lng": 98.45892,
+      "durationMin": 240,
+      "costCNY": 55,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 0,
+      "time": "12:30",
+      "name": "寸大妈豆粉餐馆（和顺）",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 25.009563,
+      "lng": 98.45668,
+      "durationMin": 60,
+      "costCNY": 25,
+      "status": "check"
+    },
+    {
+      "dayIndex": 0,
+      "time": "15:00",
+      "name": "和顺图书馆",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 25.010948,
+      "lng": 98.457655,
+      "durationMin": 60,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 0,
+      "time": "16:10",
+      "name": "蔺大妈松花糕（和顺）",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 25.00695,
+      "lng": 98.45892,
+      "durationMin": 20,
+      "costCNY": 15,
+      "status": "check"
+    },
+    {
+      "dayIndex": 0,
+      "time": "18:00",
+      "name": "品腾冲・土锅子",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 25.009661,
+      "lng": 98.458,
+      "durationMin": 90,
+      "costCNY": 80,
+      "status": "check"
+    },
+    {
+      "dayIndex": 0,
+      "time": "20:30",
+      "name": "和顺古镇民宿（入住，示例价）",
+      "kind": "住宿",
+      "durationMin": 0,
+      "costCNY": 300,
+      "status": "check"
+    },
+    {
+      "dayIndex": 1,
+      "time": "08:00",
+      "name": "酒店早餐后出发",
+      "kind": "餐饮",
+      "durationMin": 30,
+      "costCNY": 20,
+      "status": "check"
+    },
+    {
+      "dayIndex": 1,
+      "time": "09:30",
+      "name": "火山地热国家地质公园",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 25.21435,
+      "lng": 98.4974,
+      "durationMin": 180,
+      "costCNY": 35,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 1,
+      "time": "12:30",
+      "name": "腾冲大救驾（热海路店）",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 24.996586,
+      "lng": 98.484344,
+      "durationMin": 60,
+      "costCNY": 30,
+      "status": "check"
+    },
+    {
+      "dayIndex": 1,
+      "time": "13:00",
+      "name": "侨香斋",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 25.023628,
+      "lng": 98.522568,
+      "durationMin": 60,
+      "costCNY": 50,
+      "status": "check"
+    },
+    {
+      "dayIndex": 1,
+      "time": "14:30",
+      "name": "北海湿地",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 25.11972,
+      "lng": 98.5533,
+      "durationMin": 150,
+      "costCNY": 55,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 1,
+      "time": "18:00",
+      "name": "正宗腾品铜瓢牛肉（腾冲总店）",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 25.001295,
+      "lng": 98.491844,
+      "durationMin": 90,
+      "costCNY": 90,
+      "status": "check"
+    },
+    {
+      "dayIndex": 1,
+      "time": "20:00",
+      "name": "和顺古镇民宿（续住）",
+      "kind": "住宿",
+      "durationMin": 0,
+      "costCNY": 300,
+      "status": "check"
+    },
+    {
+      "dayIndex": 2,
+      "time": "08:30",
+      "name": "腾冲热海风景区",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 24.95541,
+      "lng": 98.45403,
+      "durationMin": 210,
+      "costCNY": 50,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 2,
+      "time": "12:30",
+      "name": "腾冲大救驾（热海路店）",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 24.996586,
+      "lng": 98.484344,
+      "durationMin": 60,
+      "costCNY": 35,
+      "status": "check"
+    },
+    {
+      "dayIndex": 2,
+      "time": "14:30",
+      "name": "国殇墓园・滇西抗战纪念馆",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 25.02595,
+      "lng": 98.48115,
+      "durationMin": 120,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 2,
+      "time": "16:40",
+      "name": "绮罗古镇",
+      "kind": "景点",
+      "city": "腾冲",
+      "lat": 24.9922,
+      "lng": 98.487,
+      "durationMin": 90,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 2,
+      "time": "18:30",
+      "name": "东方路・腾冲市区食街",
+      "kind": "餐饮",
+      "city": "腾冲",
+      "lat": 25.017082,
+      "lng": 98.498253,
+      "durationMin": 90,
+      "costCNY": 60,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 2,
+      "time": "20:30",
+      "name": "和顺古镇民宿（续住）",
+      "kind": "住宿",
+      "durationMin": 0,
+      "costCNY": 300,
+      "status": "check"
+    },
+    {
+      "dayIndex": 3,
+      "time": "08:30",
+      "name": "民宿→腾冲驼峰机场（打车）",
+      "kind": "交通",
+      "durationMin": 40,
+      "costCNY": 50,
+      "status": "check"
+    },
+    {
+      "dayIndex": 3,
+      "time": "10:30",
+      "name": "腾冲驼峰机场→丽江三义机场（飞行约50分钟）",
+      "kind": "交通",
+      "durationMin": 60,
+      "costCNY": 550,
+      "status": "check"
+    },
+    {
+      "dayIndex": 3,
+      "time": "12:30",
+      "name": "机场→丽江古城花间堂（打车约40分钟）",
+      "kind": "交通",
+      "durationMin": 40,
+      "costCNY": 80,
+      "status": "check"
+    },
+    {
+      "dayIndex": 3,
+      "time": "13:30",
+      "name": "丽江古城花间堂（入住）",
+      "kind": "住宿",
+      "durationMin": 0,
+      "costCNY": 600,
+      "status": "check"
+    },
+    {
+      "dayIndex": 3,
+      "time": "15:00",
+      "name": "丽江古城（大研古城）",
+      "kind": "景点",
+      "city": "丽江",
+      "lat": 26.87055,
+      "lng": 100.23553,
+      "durationMin": 180,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 3,
+      "time": "17:30",
+      "name": "奶奶鸡豆凉粉",
+      "kind": "餐饮",
+      "city": "丽江",
+      "lat": 26.870344,
+      "lng": 100.234993,
+      "durationMin": 30,
+      "costCNY": 15,
+      "status": "check"
+    },
+    {
+      "dayIndex": 3,
+      "time": "18:30",
+      "name": "滇西王子・云南 26 民族文化餐厅（五一街店）",
+      "kind": "餐饮",
+      "city": "丽江",
+      "lat": 26.872759,
+      "lng": 100.240128,
+      "durationMin": 90,
+      "costCNY": 80,
+      "status": "check"
+    },
+    {
+      "dayIndex": 4,
+      "time": "07:00",
+      "name": "酒店→玉龙雪山景区（包车约40分钟）",
+      "kind": "交通",
+      "durationMin": 40,
+      "costCNY": 150,
+      "status": "check"
+    },
+    {
+      "dayIndex": 4,
+      "time": "08:00",
+      "name": "玉龙雪山",
+      "kind": "景点",
+      "city": "丽江",
+      "lat": 27.09144,
+      "lng": 100.25471,
+      "durationMin": 240,
+      "costCNY": 240,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 4,
+      "time": "13:30",
+      "name": "云雪丽・现炒云南菜（大水车店）",
+      "kind": "餐饮",
+      "city": "丽江",
+      "lat": 26.877571,
+      "lng": 100.231697,
+      "durationMin": 60,
+      "costCNY": 70,
+      "status": "check"
+    },
+    {
+      "dayIndex": 4,
+      "time": "15:00",
+      "name": "古城→文海村（包车约50分钟）",
+      "kind": "交通",
+      "durationMin": 50,
+      "costCNY": 100,
+      "status": "check"
+    },
+    {
+      "dayIndex": 4,
+      "time": "16:00",
+      "name": "文海村",
+      "kind": "景点",
+      "city": "丽江",
+      "lat": 26.9875,
+      "lng": 100.16232,
+      "durationMin": 150,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 4,
+      "time": "18:30",
+      "name": "文海村→古城（包车）",
+      "kind": "交通",
+      "durationMin": 50,
+      "costCNY": 0,
+      "status": "check"
+    },
+    {
+      "dayIndex": 4,
+      "time": "19:30",
+      "name": "阿婆情腊排骨火锅・野生菌季（古城旗舰店）",
+      "kind": "餐饮",
+      "city": "丽江",
+      "lat": 26.873732,
+      "lng": 100.237061,
+      "durationMin": 90,
+      "costCNY": 85,
+      "status": "check"
+    },
+    {
+      "dayIndex": 5,
+      "time": "08:00",
+      "name": "勺子米线・云南传统小吃市集（四方街店）",
+      "kind": "餐饮",
+      "city": "丽江",
+      "lat": 26.871407,
+      "lng": 100.234955,
+      "durationMin": 45,
+      "costCNY": 25,
+      "status": "check"
+    },
+    {
+      "dayIndex": 5,
+      "time": "09:00",
+      "name": "古城→束河古镇（打车约15分钟）",
+      "kind": "交通",
+      "durationMin": 15,
+      "costCNY": 25,
+      "status": "check"
+    },
+    {
+      "dayIndex": 5,
+      "time": "09:30",
+      "name": "束河古镇",
+      "kind": "景点",
+      "city": "丽江",
+      "lat": 26.91472,
+      "lng": 100.20745,
+      "durationMin": 150,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 5,
+      "time": "12:10",
+      "name": "溪苑・纳西烤鱼（束河古镇店）",
+      "kind": "餐饮",
+      "city": "丽江",
+      "lat": 26.918713,
+      "lng": 100.207542,
+      "durationMin": 60,
+      "costCNY": 75,
+      "status": "check"
+    },
+    {
+      "dayIndex": 5,
+      "time": "13:30",
+      "name": "束河→白沙古镇（打车约15分钟）",
+      "kind": "交通",
+      "durationMin": 15,
+      "costCNY": 25,
+      "status": "check"
+    },
+    {
+      "dayIndex": 5,
+      "time": "14:00",
+      "name": "白沙古镇",
+      "kind": "景点",
+      "city": "丽江",
+      "lat": 26.95531,
+      "lng": 100.21776,
+      "durationMin": 90,
+      "costCNY": 0,
+      "status": "verified"
+    },
+    {
+      "dayIndex": 5,
+      "time": "16:00",
+      "name": "白沙→丽江三义机场（打车约50分钟）",
+      "kind": "交通",
+      "durationMin": 50,
+      "costCNY": 90,
+      "status": "check"
+    },
+    {
+      "dayIndex": 5,
+      "time": "19:00",
+      "name": "丽江三义机场→出发地（航班待核实）",
+      "kind": "交通",
+      "durationMin": 90,
+      "costCNY": 550,
+      "status": "check"
+    }
+  ],
+  "legs": [
+    {
+      "kind": "outbound",
+      "from": "出发地（待定）",
+      "to": "腾冲",
+      "mode": "flight",
+      "depart": "08:30",
+      "arrive": "10:30",
+      "costCNY": 600,
+      "note": "出发地未指定，航班班次/票价待核实"
+    },
+    {
+      "kind": "intercity",
+      "from": "腾冲",
+      "to": "丽江",
+      "mode": "flight",
+      "depart": "10:30",
+      "arrive": "11:30",
+      "costCNY": 550,
+      "note": "腾冲驼峰机场→丽江三义机场，飞行约50分钟；班次待核实；替代方案：大巴约5.5-6.5小时，约120-160元/人"
+    },
+    {
+      "kind": "return",
+      "from": "丽江",
+      "to": "出发地（待定）",
+      "mode": "flight",
+      "depart": "19:00",
+      "arrive": "21:30",
+      "costCNY": 600,
+      "note": "班次/票价待核实"
+    }
+  ]
+}
