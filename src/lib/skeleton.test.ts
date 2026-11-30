@@ -169,3 +169,16 @@ describe('逐日窗口：按真实班次算可玩时间', () => {
     expect(w[2].freeTo).toBe(21 * 60);
   });
 });
+
+
+describe('P0 abbreviated return date', () => {
+  it('recognizes a return on the 13th rather than the prior transfer day', () => {
+    const legs = parseLegsFromText('12月10日从上海飞昆明，第二天17:00飞腾冲，玩到13日返程', { startDate: '2026-12-10', origin: '上海' });
+    expect(legs.map(l => l.dateISO)).toEqual(['2026-12-10','2026-12-11','2026-12-13']);
+    expect(skeletonSpan(legs).days).toBe(4);
+  });
+  it('does not invent an impossible February return date', () => {
+    const legs = parseLegsFromText('2月10日从上海飞昆明，第二天飞腾冲，玩到31日返程', { startDate: '2026-02-10', origin: '上海' });
+    expect(legs).toHaveLength(2);
+  });
+});

@@ -120,7 +120,7 @@ export async function querySchedule(
   } catch {
     return EMPTY('offline', '班次服务返回了非预期内容，已按「待选班次」处理');
   }
-  const options = normalize(json?.options);
+  const options = normalize(json?.options).filter(o => o.depISO.slice(0, 10) === dateISO && Number.isFinite(new Date(o.depISO).getTime()) && Number.isFinite(new Date(o.arrISO).getTime()) && new Date(o.arrISO).getTime() > new Date(o.depISO).getTime());
   const source = (json?.source as ScheduleSource) || 'none';
   return {
     ok: !!json?.ok && options.length > 0,

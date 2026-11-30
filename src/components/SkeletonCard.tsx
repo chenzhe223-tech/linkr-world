@@ -27,6 +27,8 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
   const [busyId, setBusyId] = useState<string | null>(null);
   const [options, setOptions] = useState<Record<string, ScheduleOption[]>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [queryKeys, setQueryKeys] = useState<Record<string, string>>({});
+  const queryKey = (l: SkeletonLeg) => [l.mode, l.from, l.to, l.dateISO].join('|');
 
   if (legs.length === 0) {
     return (
@@ -57,6 +59,8 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
 
   const runQuery = async (leg: SkeletonLeg) => {
     setBusyId(leg.id);
+    setOptions(o => ({ ...o, [leg.id]: [] }));
+    setQueryKeys(o => ({ ...o, [leg.id]: queryKey(leg) }));
     setNotes((n) => ({ ...n, [leg.id]: '' }));
     const res = await querySchedule(leg.mode, leg.from, leg.to, leg.dateISO);
     setBusyId(null);
@@ -107,8 +111,9 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
       <ul className="sk-list">
         {legs.map((leg, i) => {
           const confirmed = isLegConfirmed(leg);
-          const list = options[leg.id] ?? [];
-          const open = openId === leg.id;
+          const currentQuery = queryKeys[leg.id] === queryKey(leg);
+          const list = currentQuery ? options[leg.id] ?? [] : [];
+          const open = openId === leg.id && currentQuery;
           return (
             <li key={leg.id} className={`sk-leg${confirmed ? ' is-locked' : ''}`} data-testid={`skeleton-leg-${i}`}>
               <div className="sk-leg-main">
@@ -200,7 +205,7 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
                 </button>
               </div>
 
-              {notes[leg.id] && <p className="sk-note">{notes[leg.id]}</p>}
+              {currentQuery && notes[leg.id] && <p className="sk-note">{notes[leg.id]}</p>}
 
               {open && (
                 <div className="sk-options" data-testid={`skeleton-options-${i}`}>
