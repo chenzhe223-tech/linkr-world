@@ -1,0 +1,394 @@
+{
+  "id": "lbs-tengchong-lijiang",
+  "title": "腾冲 → 丽江 · 6 天连线",
+  "destination": "腾冲 → 丽江",
+  "days": [
+    {
+      "index": 0,
+      "date": "2026-12-08",
+      "city": "腾冲",
+      "theme": "抵达·和顺古镇初探"
+    },
+    {
+      "index": 1,
+      "date": "2026-12-09",
+      "city": "腾冲",
+      "theme": "火山·湿地·银杏村轻徒步"
+    },
+    {
+      "index": 2,
+      "date": "2026-12-10",
+      "city": "腾冲",
+      "theme": "热海温泉·滇西人文记忆"
+    },
+    {
+      "index": 3,
+      "date": "2026-12-11",
+      "city": "腾冲→丽江",
+      "theme": "大交通日·丽江古城慢逛"
+    },
+    {
+      "index": 4,
+      "date": "2026-12-12",
+      "city": "丽江",
+      "theme": "玉龙雪山·文海村高山草甸"
+    },
+    {
+      "index": 5,
+      "date": "2026-12-13",
+      "city": "丽江",
+      "theme": "束河·白沙轻徒步·返程"
+    }
+  ],
+  "legs": [
+    {
+      "kind": "outbound",
+      "from": "出发地（待定）",
+      "to": "腾冲",
+      "mode": "flight",
+      "depart": "08:30",
+      "arrive": "10:30",
+      "costCNY": 600,
+      "note": "出发地未指定，航班班次/票价待核实"
+    },
+    {
+      "kind": "intercity",
+      "from": "腾冲",
+      "to": "丽江",
+      "mode": "flight",
+      "depart": "10:30",
+      "arrive": "11:30",
+      "costCNY": 550,
+      "note": "腾冲驼峰机场→丽江三义机场，飞行约50分钟；班次待核实；替代方案：大巴约5.5-6.5小时，约120-160元/人"
+    },
+    {
+      "kind": "return",
+      "from": "丽江",
+      "to": "出发地（待定）",
+      "mode": "flight",
+      "depart": "19:00",
+      "arrive": "21:30",
+      "costCNY": 600,
+      "note": "班次/票价待核实"
+    }
+  ],
+  "items": [
+    {
+      "id": "lbs-2",
+      "dayIndex": 0,
+      "time": "12:00",
+      "placeId": "tc-heshun",
+      "name": "和顺古镇景区",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 55,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-3",
+      "dayIndex": 0,
+      "time": "12:30",
+      "placeId": "tc-cundama",
+      "name": "寸大妈豆粉餐馆（和顺）",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 25,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-4",
+      "dayIndex": 0,
+      "time": "15:00",
+      "placeId": "tc-heshun-library",
+      "name": "和顺图书馆",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-5",
+      "dayIndex": 0,
+      "time": "16:10",
+      "placeId": "tc-linmama",
+      "name": "蔺大妈松花糕（和顺）",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 15,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-6",
+      "dayIndex": 0,
+      "time": "18:00",
+      "placeId": "tc-pintengchong",
+      "name": "品腾冲・土锅子",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 80,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-9",
+      "dayIndex": 1,
+      "time": "09:30",
+      "placeId": "tc-huoshan",
+      "name": "火山地热国家地质公园",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 35,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-10",
+      "dayIndex": 1,
+      "time": "12:30",
+      "placeId": "tc-dajiujia",
+      "name": "腾冲大救驾（热海路店）",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 30,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-11",
+      "dayIndex": 1,
+      "time": "13:00",
+      "placeId": "tc-qiaoxiangzhai",
+      "name": "侨香斋",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 50,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-12",
+      "dayIndex": 1,
+      "time": "14:30",
+      "placeId": "tc-beihai",
+      "name": "北海湿地",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 55,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-13",
+      "dayIndex": 1,
+      "time": "18:00",
+      "placeId": "tc-tengpin",
+      "name": "正宗腾品铜瓢牛肉（腾冲总店）",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 90,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-15",
+      "dayIndex": 2,
+      "time": "08:30",
+      "placeId": "tc-rehai",
+      "name": "腾冲热海风景区",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 50,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-16",
+      "dayIndex": 2,
+      "time": "12:30",
+      "placeId": "tc-dajiujia",
+      "name": "腾冲大救驾（热海路店）",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 35,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-17",
+      "dayIndex": 2,
+      "time": "14:30",
+      "placeId": "tc-guoshang",
+      "name": "国殇墓园・滇西抗战纪念馆",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-18",
+      "dayIndex": 2,
+      "time": "16:40",
+      "placeId": "tc-qiluo",
+      "name": "绮罗古镇",
+      "cityId": "tengchong",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-19",
+      "dayIndex": 2,
+      "time": "18:30",
+      "placeId": "tc-dongfanglu",
+      "name": "东方路・腾冲市区食街",
+      "cityId": "tengchong",
+      "kind": "food",
+      "cost": 60,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-25",
+      "dayIndex": 3,
+      "time": "15:00",
+      "placeId": "lj-gucheng",
+      "name": "丽江古城（大研古城）",
+      "cityId": "lijiang",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-26",
+      "dayIndex": 3,
+      "time": "17:30",
+      "placeId": "lj-nainai",
+      "name": "奶奶鸡豆凉粉",
+      "cityId": "lijiang",
+      "kind": "food",
+      "cost": 15,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-27",
+      "dayIndex": 3,
+      "time": "18:30",
+      "placeId": "lj-dianxiwangzi",
+      "name": "滇西王子・云南 26 民族文化餐厅（五一街店）",
+      "cityId": "lijiang",
+      "kind": "food",
+      "cost": 80,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-29",
+      "dayIndex": 4,
+      "time": "08:00",
+      "placeId": "lj-yulongxueshan",
+      "name": "玉龙雪山",
+      "cityId": "lijiang",
+      "kind": "landmark",
+      "cost": 240,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-30",
+      "dayIndex": 4,
+      "time": "13:30",
+      "placeId": "lj-yunxueli",
+      "name": "云雪丽・现炒云南菜（大水车店）",
+      "cityId": "lijiang",
+      "kind": "food",
+      "cost": 70,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-32",
+      "dayIndex": 4,
+      "time": "16:00",
+      "placeId": "lj-wenhai",
+      "name": "文海村",
+      "cityId": "lijiang",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-34",
+      "dayIndex": 4,
+      "time": "19:30",
+      "placeId": "lj-apopo",
+      "name": "阿婆情腊排骨火锅・野生菌季（古城旗舰店）",
+      "cityId": "lijiang",
+      "kind": "food",
+      "cost": 85,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-35",
+      "dayIndex": 5,
+      "time": "08:00",
+      "placeId": "lj-shaozi",
+      "name": "勺子米线・云南传统小吃市集（四方街店）",
+      "cityId": "lijiang",
+      "kind": "food",
+      "cost": 25,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-37",
+      "dayIndex": 5,
+      "time": "09:30",
+      "placeId": "lj-shuhe",
+      "name": "束河古镇",
+      "cityId": "lijiang",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    },
+    {
+      "id": "lbs-38",
+      "dayIndex": 5,
+      "time": "12:10",
+      "placeId": "lj-naxikaoyu",
+      "name": "溪苑・纳西烤鱼（束河古镇店）",
+      "cityId": "lijiang",
+      "kind": "food",
+      "cost": 75,
+      "status": "check",
+      "note": "待核实（LBSwork 未核实项）"
+    },
+    {
+      "id": "lbs-40",
+      "dayIndex": 5,
+      "time": "14:00",
+      "placeId": "lj-baisha",
+      "name": "白沙古镇",
+      "cityId": "lijiang",
+      "kind": "landmark",
+      "cost": 0,
+      "status": "verified",
+      "note": ""
+    }
+  ],
+  "_meta": {
+    "source": "LBSwork linkr-lbs-export.zip",
+    "importedAt": "2026-11-23T11:00:13.030Z",
+    "unverifiedCount": 30
+  }
+}
