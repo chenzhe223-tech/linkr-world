@@ -543,17 +543,41 @@ const CN_NUM: Record<string, number> = {
 
 /** 从输入里识别天数："2 天" / "三日" / "玩5天" / "周末"。识别不到返回 null。 */
 export function parseDaysFromInput(input: string): number | null {
-  const t = (input ?? '').trim();
-  if (!t) return null;
-  const arabic = t.match(/(\d{1,2})\s*(?:天|日|晚)/);
-  if (arabic) {
-    const n = Number(arabic[1]);
-    if (n >= 1 && n <= 30) return n;
+  const t=(input??'').trim();
+  if(!t)return null;
+  const dated=/((?:\d{4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*[日号]|\d{4}-\d{2}-\d{2})/g;
+  const dates=[...t.matchAll(dated)];
+  let rest=t.replace(dated,' ').replace(/\d{1,2}\s*[日号]\s*(?=返程|回程|回来|返回|飞回)/g,' ').replace(/第\s*[一二两三四五六七八九十\d]+\s*[天日]/g,' ');
+  if(dates.length)rest=rest.replace(/(?:至|到|[-–—~～])\s*\d{1,2}\s*[日号]/g,' ');
+  const explicit=rest.match(/(?:^|[^\d])(\d{1,2})\s*(?:天|日)(?!期|号)/);
+  if(explicit&&Number(explicit[1])>=1&&Number(explicit[1])<=30)return Number(explicit[1]);
+  const cn=rest.match(/([一二两三四五六七八九十])\s*(?:天|日)/);
+  const nums=CN_NUM;
+  if(cn&&nums[cn[1]])return nums[cn[1]];
+  if(dates.length){
+    const parse=(s: string): number | null =>{
+      const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const zh=s.match(/(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})/);
+      const m=iso||zh;
+      if(!m)return null;
+      const y=Number(m[1]||new Date().getFullYear()),mo=Number(m[2]),d=Number(m[3]);
+      const stamp=Date.UTC(y,mo-1,d), check=new Date(stamp);
+      return check.getUTCFullYear()===y&&check.getUTCMonth()===mo-1&&check.getUTCDate()===d?stamp:null;
+    };
+    const first=parse(dates[0][0]);
+    const last=dates.length>1?parse(dates[dates.length-1][0]):null;
+    const short=t.slice((dates[0].index??0)+dates[0][0].length).match(/(?:至|到|[-–—~～])\s*(\d{1,2})\s*[日号]|(\d{1,2})\s*[日号]\s*(?:返程|回程|回来|返回|飞回)/);
+    let end=last;
+    if(end===null&&first!==null&&short){
+      const start=new Date(first),day=Number(short[1]||short[2]);
+      const stamp=Date.UTC(start.getUTCFullYear(),start.getUTCMonth(),day);
+      if(new Date(stamp).getUTCMonth()===start.getUTCMonth()&&day>=1)end=stamp;
+    }
+    if(first!==null&&end!==null&&end>=first)return Math.round((end-first)/86400000)+1;
   }
-  const cn = t.match(/([一二两三四五六七八九十])\s*(?:天|日|晚)/);
-  if (cn && CN_NUM[cn[1]]) return CN_NUM[cn[1]];
-  if (/周末/.test(t)) return 2;
-  return null;
+  const nights=rest.match(/(?:^|[^\d])(\d{1,2})\s*晚/);
+  if(nights&&Number(nights[1])>=1&&Number(nights[1])<=30)return Number(nights[1])+1;
+  return /周末/.test(rest)?2:null;
 }
 
 /** 从输入里识别出发日期："10月13号" / "4 月 13 日" / "2026-10-13"。识别不到返回 null。 */

@@ -639,3 +639,11 @@ describe('旅行愿望映射（确定性，城市联动）', () => {
     expect(r.mood.palette).toBe(city.palette);
   });
 });
+
+
+describe('P0 calendar duration regressions', () => {
+  const cases: Array<[string, number | null]> = [["12月10日下班后从上海飞昆明，当晚落脚，第二天17:00飞腾冲，玩到13日返程",4],["12月10日",null],["12月10日-13日",4],["2026-12-10至2026-12-13",4],["10月13号去上海 2天",2],["三日游",3],["玩5天",5],["两个人去苏州",null],["周末去杭州",2],["2晚",3],["12月10日去昆明，12月13日返程",4],["",null],["第二天去腾冲",null]];
+  it.each(cases)('parses %s without confusing date and duration', (input, expected) => {
+    expect(parseDaysFromInput(input)).toBe(expected);
+  });
+});

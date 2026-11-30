@@ -859,16 +859,14 @@ function windowsForDay(
   if (dep && (slot.role === 'departure' || slot.role === 'transit')) {
     lo = Math.max(lo, dep.endMin + REST_AFTER_ARRIVAL_MIN);
     bits.push(
-      `${formatClock(dep.endMin)} 抵达${slot.city}并落脚（留 ${REST_AFTER_ARRIVAL_MIN} 分休整），此后才能安排需要到场的活动`
+      dep.confirmed ? `${formatClock(dep.endMin)} 抵达${slot.city}并落脚（留 ${REST_AFTER_ARRIVAL_MIN} 分休整），此后才能安排需要到场的活动` : `抵达${slot.city}班次待确认；当前可玩时间仅为估算，不能据此确认活动`
     );
   }
   if (back && returnMode === 'round-trip') {
     const leave = back.startMin - PACK_BEFORE_LEAVE_MIN;
     hi = Math.min(hi, leave);
     bits.push(
-      `返程 ${formatClock(back.hubStartMin)} 从${back.from}出发：最晚 ${formatClock(
-        leave
-      )} 结束活动，留出回住处取行李与候车安检`
+      back.confirmed ? `返程 ${formatClock(back.hubStartMin)} 从${back.from}出发：最晚 ${formatClock(leave)} 结束活动，留出回住处取行李与候车安检` : `从${back.from}返程班次待确认；当前可玩时间仅为估算`
     );
   }
 
