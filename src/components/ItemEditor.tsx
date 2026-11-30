@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CostCategory, ItineraryItem, TimeSlot } from '../lib/types';
 import { placeView, registerCustomPlace, tripPlacesOfCity, TRANSIT_RATE } from '../data/tripData';
 import { getCity } from '../data/cities';
-import { COST_CATEGORY_LABEL, SLOT_LABEL, parseStartMinutes } from '../lib/tripMath';
+import { COST_CATEGORY_LABEL, SLOT_LABEL } from '../lib/tripMath';
+import { spanOfTime } from '../lib/journey';
 import { loadMapKey, saveMapKey, searchBuiltIn, searchMap, type PlaceHit } from '../lib/poiSearch';
 import { Modal } from './Modal';
 
@@ -166,7 +167,7 @@ export function ItemEditor({ mode, draft, dayLabel, cityId, onCancel, onSave }: 
     setF((prev) => ({ ...prev, [k]: v }));
 
   const submit = () => {
-    if (parseStartMinutes(f.time) === null) {
+    if (spanOfTime(f.time) === null) {
       setError('时间需要写成“09:30–11:15”这样的格式，且小时分钟合法。');
       return;
     }

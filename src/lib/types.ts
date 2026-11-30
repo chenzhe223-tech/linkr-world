@@ -172,6 +172,8 @@ export interface FeasibilityIssue {
     | 'not-enough-play-time'
     | 'activity-before-arrival'
     | 'activity-after-return'
+    | 'activity-invalid-time'
+    | 'activity-unconfirmed-window'
     | 'activity-outside-window'
     | 'leg-overlap';
   severity: 'warn' | 'block';

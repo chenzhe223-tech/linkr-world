@@ -8,8 +8,8 @@ import {
   transitCityNames,
   withService,
 } from './skeleton';
-import { planFromSkeleton, skeletonCityWindows } from './journey';
-import type { LegService, SkeletonLeg, TripLeg } from './types';
+import { planFromSkeleton, skeletonCityWindows, spanOfTime, activityIssues } from './journey';
+import type { LegService, SkeletonLeg, TripLeg, DayBudget, ItineraryItem } from './types';
 
 /** 用户原话（这次改造的验收基准） */
 const USER_TEXT =
@@ -209,5 +209,25 @@ describe('P0 city-specific availability windows', () => {
   it('keeps only destination time before returning home', () => {
     const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',2,'昆明','上海',930,1155)];
     expect(skeletonCityWindows(legs,2,'上海').windows).toEqual([{lo:510,hi:900,city:'昆明'}]);
+  });
+});
+
+describe('P0 strict activity time validation', () => {
+  const day = {dayIndex:1,role:'transit',windows:[{lo:510,hi:900},{lo:1185,hi:1350}]} as DayBudget;
+  const item = (time:string) => ({time,dayIndex:1} as ItineraryItem);
+  it('rejects invalid or reversed clocks', () => {
+    for (const time of ['25:00–26:00','09:75–11:00','11:00–09:00','09:00','09:00–09:00']) {
+      expect(spanOfTime(time)).toBeNull();
+      expect(activityIssues(day,[item(time)])[0].code).toBe('activity-invalid-time');
+    }
+  });
+  it('blocks an activity inside the intercity travel gap', () => {
+    expect(activityIssues(day,[item('16:00–17:00')])[0].severity).toBe('block');
+  });
+  it('warns when an otherwise valid window is tentative', () => {
+    expect(activityIssues({...day,windows:[{lo:510,hi:900,tentative:true}]},[item('09:00–10:00')])[0].code).toBe('activity-unconfirmed-window');
+  });
+  it('accepts valid ranges wholly inside a confirmed window', () => {
+    expect(activityIssues(day,[item('09:00–10:00')])).toEqual([]);
   });
 });

@@ -161,15 +161,14 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /** 行程块时段 → 分钟区间（与 tripData.spanOf 同口径） */
-function spanOfTime(time: string): Span | null {
+export function spanOfTime(time: string): Span | null {
   if (typeof time !== 'string') return null;
-  const toks = Array.from(time.matchAll(/(\d{1,2})\s*[:：]\s*(\d{2})/g)).map(
-    (m) => Number(m[1]) * 60 + Number(m[2])
-  );
-  if (toks.length === 0) return null;
-  const lo = toks[0];
-  const hi = toks.length > 1 ? toks[toks.length - 1] : lo + 90;
-  return { lo, hi: Math.max(hi, lo + 30) };
+  const m = time.trim().match(/^(\d{1,2})\s*[:：]\s*(\d{2})\s*[–—-]\s*(\d{1,2})\s*[:：]\s*(\d{2})$/);
+  if (!m) return null;
+  const [h1,m1,h2,m2] = m.slice(1).map(Number);
+  if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return null;
+  const lo = h1*60+m1, hi = h2*60+m2;
+  return hi > lo ? {lo,hi} : null;
 }
 
 function spanMinutes(spans: Span[]): number {
@@ -974,13 +973,16 @@ export function dayConstraints(plan: LegPlan): DayBudget[] {
 
 /* ── 可行性校验 ─────────────────────────────────────────── */
 
-function activityIssues(day: DayBudget, items: ItineraryItem[]): FeasibilityIssue[] {
+export function activityIssues(day: DayBudget, items: ItineraryItem[]): FeasibilityIssue[] {
   const out: FeasibilityIssue[] = [];
   if (items.length === 0) return out;
   const windows = day.windows;
   for (const it of items) {
     const sp = spanOfTime(it.time);
-    if (!sp) continue;
+    if (!sp) {
+      out.push({code:'activity-invalid-time',severity:'block',dayIndex:day.dayIndex,message:`活动时段「${it.time}」无效，请填写同日且结束晚于开始的时间。`});
+      continue;
+    }
     if (windows.length === 0) {
       out.push({
         code: day.role === 'return' ? 'activity-after-return' : 'activity-before-arrival',
@@ -991,7 +993,10 @@ function activityIssues(day: DayBudget, items: ItineraryItem[]): FeasibilityIssu
       continue;
     }
     const inside = windows.find((w) => sp.lo >= w.lo && sp.hi <= w.hi && (!w.city || !it.cityId || cityIdOfName(w.city) === it.cityId));
-    if (inside) continue;
+    if (inside) {
+      if (inside.tentative) out.push({code:'activity-unconfirmed-window',severity:'warn',dayIndex:day.dayIndex,message:'活动依赖尚未确认的交通班次，请核实后再出发。'});
+      continue;
+    }
     if (it.cityId && windows.some(w => w.city && sp.lo >= w.lo && sp.hi <= w.hi)) {
       out.push({code:'activity-outside-window',severity:'block',dayIndex:day.dayIndex,message:'活动所在城市与该时间窗的实际所在城市不一致，请调整地点或时段。'});
       continue;
@@ -1019,7 +1024,7 @@ function activityIssues(day: DayBudget, items: ItineraryItem[]): FeasibilityIssu
     } else {
       out.push({
         code: 'activity-outside-window',
-        severity: 'warn',
+        severity: 'block',
         dayIndex: day.dayIndex,
         message: `第 ${day.dayIndex + 1} 天 ${it.time} 的活动不在可用时间窗内`,
       });
