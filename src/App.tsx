@@ -572,7 +572,9 @@ export default function App() {
       const pickedTier = order.find((t) => plans[t]) ?? null;
       const picked = pickedTier ? plans[pickedTier] : null;
       if (picked && pickedTier) {
-        draftFromAiPlan(picked, pickedTier);
+        // Regeneration is a preview when an itinerary already exists.
+        if (trip.items.length === 0) draftFromAiPlan(picked, pickedTier);
+        else showToast('新方案已生成，原行程保持不变；确认采用后才替换。');
       } else {
         setAiError('三档都没生成成功，请重试。');
       }
@@ -609,9 +611,10 @@ export default function App() {
   /** 「按本档成稿」：把当前档 AI 建议装订成逐日行程与行程图 */
   const adoptAiPlan = useCallback(
     (plan: AiPlan, tier: AiPlanTier) => {
+      if (trip.items.length > 0 && !window.confirm('采用新方案将替换当前行程中的活动安排。已选择的交通骨架仍会保留。确定采用？')) return;
       draftFromAiPlan(plan, tier);
     },
-    [draftFromAiPlan]
+    [draftFromAiPlan, trip.items.length]
   );
 
   const toggleChip = (key: string) => {

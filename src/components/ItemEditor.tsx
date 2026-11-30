@@ -184,6 +184,7 @@ export function ItemEditor({ mode, draft, dayLabel, cityId, onCancel, onSave }: 
       slot: f.slot,
       time: f.time.trim(),
       placeId: f.placeId,
+      cityId: place.cityId,
       note: f.note.trim(),
       transit: {
         mode: f.transitMode,

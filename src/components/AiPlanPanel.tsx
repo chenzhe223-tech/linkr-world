@@ -161,8 +161,8 @@ export function AiPlanPanel({
       {keyOpen ? (
         <div className="ai-key-setup" data-testid="ai-key-setup">
           <p>
-            DeepSeek API Key 只保存在你自己的浏览器（localStorage）；不填则使用内置
-            Key。获取：platform.deepseek.com → API keys。
+            请使用自己的 DeepSeek API Key（仅保存在本机浏览器，不写入公开构建产物）。
+            获取：platform.deepseek.com → API keys。
           </p>
           <div className="ai-key-row">
             <input

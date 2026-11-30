@@ -202,6 +202,10 @@ describe('P0 city-specific availability windows', () => {
     const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',1,'昆明','腾冲',930,1155,false)];
     expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([]);
   });
+  it('retains a tentative full day after an unselected arrival', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500,false)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([{lo:510,hi:1350,city:'昆明',tentative:true}]);
+  });
   it('keeps only destination time before returning home', () => {
     const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',2,'昆明','上海',930,1155)];
     expect(skeletonCityWindows(legs,2,'上海').windows).toEqual([{lo:510,hi:900,city:'昆明'}]);

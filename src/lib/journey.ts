@@ -857,10 +857,9 @@ export function skeletonCityWindows(
   let city = ordered[0]?.from || origin;
   let cursor = -Infinity;
   let uncertain = false;
-  let disconnected = false;
   const add = (until: number) => {
     const lo = Math.max(cursor, dayStart), hi = Math.min(until, dayEnd);
-    if (!uncertain && city && city !== origin && lo < hi) windows.push({lo:lo-dayZero,hi:hi-dayZero,city});
+    if (city && city !== origin && lo < hi) windows.push({lo:lo-dayZero,hi:hi-dayZero,city,...(uncertain ? { tentative: true } : {})});
   };
   for (const l of ordered) {
     const start = l.dayIndex*1440+l.startMin-PACK_BEFORE_LEAVE_MIN;
@@ -875,8 +874,7 @@ export function skeletonCityWindows(
       continue;
     }
     if (city !== l.from || start < cursor && !uncertain) {
-      disconnected = true;
-      if (end > dayStart && start < dayEnd) return {windows:[],note:'交通段重叠或城市不连续，请调整班次后再规划'};
+      return {windows:[],note:'交通段重叠或城市不连续，请调整班次后再规划'};
     }
     add(start);
     cursor = Math.max(cursor,end);
@@ -890,7 +888,7 @@ export function skeletonCityWindows(
     return {windows, note: windows.length ? '班次尚有待确认项；以下时间窗仅为暂定，出发前需核实' : '班次待确认或未在目的地，暂无可确认的游玩时间窗'};
   }
   const note = windows.map(w => (w.city || '')+' '+formatClock(w.lo)+'–'+formatClock(w.hi)).join('；');
-  return {windows,note:note || (disconnected ? '交通路线不连续，请核对' : '当天无目的地游玩时间窗')};
+  return {windows,note:note || '当天无目的地游玩时间窗'};
 }
 
 function windowsForDay(
@@ -992,8 +990,12 @@ function activityIssues(day: DayBudget, items: ItineraryItem[]): FeasibilityIssu
       });
       continue;
     }
-    const inside = windows.some((w) => sp.lo >= w.lo && sp.hi <= w.hi);
+    const inside = windows.find((w) => sp.lo >= w.lo && sp.hi <= w.hi && (!w.city || !it.cityId || cityIdOfName(w.city) === it.cityId));
     if (inside) continue;
+    if (it.cityId && windows.some(w => w.city && sp.lo >= w.lo && sp.hi <= w.hi)) {
+      out.push({code:'activity-outside-window',severity:'block',dayIndex:day.dayIndex,message:'活动所在城市与该时间窗的实际所在城市不一致，请调整地点或时段。'});
+      continue;
+    }
     const lo = windows[0].lo;
     const hi = windows[windows.length - 1].hi;
     if (sp.lo < lo) {

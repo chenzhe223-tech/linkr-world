@@ -43,6 +43,8 @@ export interface ItineraryItem {
   /** 展示用时段，如 "09:30–11:30" */
   time: string;
   placeId: string;
+  /** Optional for older saved itineraries. */
+  cityId?: string;
   /** 体验提示 */
   note: string;
   /** 通勤方式与时长 */
@@ -127,6 +129,8 @@ export interface Span {
   hi: number;
   /** City for skeleton-driven windows; legacy estimates have no per-window city. */
   city?: string;
+  /** Provisional window when an earlier transport service is not confirmed. */
+  tentative?: boolean;
 }
 
 /** 单日时间预算：窗口 → 扣掉必要项 → 实际可游玩 */

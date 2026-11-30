@@ -441,6 +441,7 @@ export function aiPlanToTrip(plan: AiPlan, opts: AiTripOptions = {}): Trip {
         slot: (b.slot ?? 'afternoon') as TimeSlot,
         time: b.time || '09:00–11:00',
         placeId: place.id,
+        cityId: cityKey,
         note: b.tip ? `${b.tip}${b.desc ? ` · ${b.desc}` : ''}` : b.desc,
         transit: parseTransit(b.transport),
         cost,
