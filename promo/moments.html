@@ -2,109 +2,201 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>LINK-R WORLD · 朋友圈九宫格</title>
+<title>LINK-R WORLD · 宣传九宫格（炫彩版）</title>
 <style>
   :root {
-    --navy: #0B3A5B;
-    --ink: #0A1622;
-    --paper: #F6F3EE;
+    --ink: #14212E;
+    --sub: #5A6672;
+    --dim: #8B97A3;
+    --line: rgba(20, 33, 46, 0.12);
+    /* 炫彩色板（明度提升，仍低饱和高级感） */
     --gold: #C8862F;
-    --teal: #4F7F78;
-    --plum: #7C5A82;
-    --line: rgba(255, 255, 255, 0.14);
-    --txt: #F3EFE8;
-    --sub: rgba(243, 239, 232, 0.62);
+    --amber: #E09A4B;
+    --teal: #2F8F82;
+    --blue: #3B6FA8;
+    --purple: #8B63B8;
+    --green: #4E9B6B;
+    --coral: #D97E5A;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: #1c1c1e; font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif; }
+  body { background: #eceef1; font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif; }
   .board { display: flex; flex-direction: column; gap: 28px; padding: 28px; }
 
+  /* 每卡一个主色调 */
   .card {
+    --acc: var(--gold);
+    --acc-soft: rgba(200, 134, 47, 0.12);
+    --acc-line: rgba(200, 134, 47, 0.38);
+    --blob: rgba(200, 134, 47, 0.20);
     width: 1080px; height: 1080px; position: relative; overflow: hidden;
     background:
-      radial-gradient(1200px 800px at 85% -10%, rgba(200, 134, 47, 0.16), transparent 60%),
-      radial-gradient(900px 700px at -10% 110%, rgba(79, 127, 120, 0.18), transparent 55%),
-      linear-gradient(160deg, #0E2436 0%, #0B3A5B 58%, #0A1C2B 100%);
-    color: var(--txt);
+      radial-gradient(1100px 720px at 88% -12%, var(--blob), transparent 62%),
+      radial-gradient(860px 680px at -12% 112%, var(--blob2, rgba(59, 111, 168, 0.14)), transparent 58%),
+      linear-gradient(180deg, #FFFFFF 0%, #F7F8FA 100%);
+    color: var(--ink);
     padding: 72px 68px 60px;
     display: flex; flex-direction: column;
+    border: 1px solid rgba(20, 33, 46, 0.06);
   }
-  /* 细网格底纹（呼应世界地图的经纬） */
   .card::before {
     content: ""; position: absolute; inset: 0; pointer-events: none;
     background-image:
-      linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px);
+      linear-gradient(rgba(20,33,46,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(20,33,46,0.035) 1px, transparent 1px);
     background-size: 90px 90px; background-position: 24px 24px;
   }
+  .tone-gold   { --acc: #C8862F; --acc-soft: rgba(200,134,47,.12); --acc-line: rgba(200,134,47,.38); --blob: rgba(200,134,47,.22); --blob2: rgba(224,154,75,.16); }
+  .tone-teal   { --acc: #2F8F82; --acc-soft: rgba(47,143,130,.11); --acc-line: rgba(47,143,130,.36); --blob: rgba(47,143,130,.20); --blob2: rgba(200,134,47,.13); }
+  .tone-blue   { --acc: #3B6FA8; --acc-soft: rgba(59,111,168,.10); --acc-line: rgba(59,111,168,.36); --blob: rgba(59,111,168,.20); --blob2: rgba(47,143,130,.13); }
+  .tone-purple { --acc: #8B63B8; --acc-soft: rgba(139,99,184,.10); --acc-line: rgba(139,99,184,.36); --blob: rgba(139,99,184,.20); --blob2: rgba(59,111,168,.13); }
+  .tone-amber  { --acc: #D97E5A; --acc-soft: rgba(217,126,90,.11); --acc-line: rgba(217,126,90,.38); --blob: rgba(217,126,90,.20); --blob2: rgba(224,154,75,.16); }
+  .tone-mix {
+    --acc: #C8862F; --acc-soft: rgba(200,134,47,.12); --acc-line: rgba(200,134,47,.38);
+    background:
+      radial-gradient(1000px 700px at 90% -10%, rgba(139,99,184,0.18), transparent 58%),
+      radial-gradient(900px 700px at -10% 15%, rgba(47,143,130,0.16), transparent 55%),
+      radial-gradient(1100px 800px at 50% 120%, rgba(224,154,75,0.20), transparent 60%),
+      linear-gradient(180deg, #FFFFFF 0%, #F7F8FA 100%);
+  }
+
   .eyebrow {
     display: flex; align-items: center; gap: 14px;
-    font-size: 19px; letter-spacing: 0.34em; color: var(--gold); font-weight: 600;
+    font-size: 19px; letter-spacing: 0.34em; color: var(--acc); font-weight: 700;
   }
-  .eyebrow .rule { flex: 1; height: 1px; background: linear-gradient(90deg, rgba(200,134,47,0.55), transparent); }
-  .brandline { margin-top: 10px; font-size: 16px; letter-spacing: 0.28em; color: var(--sub); }
+  .eyebrow .rule { flex: 1; height: 1px; background: linear-gradient(90deg, var(--acc-line), transparent); }
+  .brandline { margin-top: 10px; font-size: 16px; letter-spacing: 0.28em; color: var(--dim); }
 
-  .title { margin-top: 34px; font-size: 58px; font-weight: 700; line-height: 1.28; letter-spacing: 0.02em; }
-  .title em { font-style: normal; color: var(--gold); }
-  .sub { margin-top: 18px; font-size: 24px; line-height: 1.7; color: var(--sub); font-weight: 300; }
+  .title { margin-top: 34px; font-size: 58px; font-weight: 700; line-height: 1.28; letter-spacing: 0.02em; color: var(--ink); }
+  .title em { font-style: normal; color: var(--acc); }
+  .sub { margin-top: 18px; font-size: 24px; line-height: 1.7; color: var(--sub); font-weight: 400; }
 
   .shot {
     margin-top: 36px; height: 556px; border-radius: 20px; overflow: hidden;
-    border: 1px solid rgba(255,255,255,0.16);
-    box-shadow: 0 34px 70px rgba(0,0,0,0.45), 0 6px 18px rgba(0,0,0,0.3);
+    border: 1px solid rgba(20,33,46,0.10);
+    box-shadow: 0 24px 48px rgba(20, 33, 46, 0.10), 0 4px 12px rgba(20, 33, 46, 0.05);
     background: #fff; position: relative; z-index: 2;
   }
   .shot img { width: 100%; height: auto; display: block; }
+  .shot.contain { background: #fff; }
+  .shot.contain img { width: 100%; height: 100%; object-fit: contain; object-position: center; }
+  .zoom1 { transform: scale(1.1); transform-origin: 50% 40%; }
+  .zoom3 { transform: scale(1.06); transform-origin: 50% 5%; }
+  .zoom-transport { transform: scale(1.08); transform-origin: 50% 20%; }
+
+  .shot.phone {
+    background: transparent; border: none; box-shadow: none;
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  .shot.phone img {
+    height: calc(100% - 16px); width: auto; border-radius: 30px;
+    border: 7px solid #ffffff;
+    box-shadow: 0 28px 56px rgba(20,33,46,0.16), 0 6px 16px rgba(20,33,46,0.08);
+  }
 
   .foot {
     margin-top: auto; display: flex; align-items: center; justify-content: space-between;
-    font-size: 19px; color: var(--sub); letter-spacing: 0.12em; position: relative; z-index: 2;
+    font-size: 19px; color: var(--dim); letter-spacing: 0.12em; position: relative; z-index: 2;
   }
-  .foot .no { font-size: 22px; color: var(--gold); letter-spacing: 0.2em; font-weight: 600; }
+  .foot .no { font-size: 22px; color: var(--acc); letter-spacing: 0.2em; font-weight: 700; }
   .foot .r { display: flex; align-items: center; gap: 12px; }
-  .foot .dot { width: 5px; height: 5px; border-radius: 50%; background: rgba(200,134,47,0.8); }
+  .foot .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+
   .kicker { display: flex; align-items: center; gap: 14px; margin-top: 26px; position: relative; z-index: 2; }
   .kicker .tag {
-    font-size: 18px; letter-spacing: 0.22em; color: var(--txt);
-    border: 1px solid var(--line); border-radius: 999px; padding: 10px 22px;
+    font-size: 18px; letter-spacing: 0.22em; color: var(--acc); font-weight: 600;
+    border: 1px solid var(--acc-line); border-radius: 999px; padding: 10px 22px;
+    background: var(--acc-soft);
   }
-  .kicker .tag b { color: var(--gold); font-weight: 600; }
+  .kicker .tag b { color: var(--acc); font-weight: 700; }
 
-  /* 封面专用 */
+  /* 封面 */
   .cover { justify-content: center; }
-  .cover .title { font-size: 92px; line-height: 1.3; letter-spacing: 0.03em; }
-  .cover .en { margin-top: 26px; font-size: 22px; letter-spacing: 0.5em; color: var(--sub); }
+  .cover .title { font-size: 92px; line-height: 1.3; letter-spacing: 0.03em; margin-top: 30px; }
+  .cover .en { margin-top: 26px; font-size: 21px; letter-spacing: 0.42em; color: var(--sub); }
   .cover .rs { display: flex; gap: 14px; margin-top: 56px; flex-wrap: wrap; }
   .cover .rs span {
     font-size: 19px; letter-spacing: 0.14em; padding: 12px 24px; border-radius: 999px;
-    border: 1px solid var(--line); color: var(--txt);
+    border: 1px solid var(--line); color: var(--ink); background: rgba(255,255,255,0.7);
+    font-weight: 500;
   }
-  .cover .rs span i { font-style: normal; color: var(--gold); margin-right: 10px; }
+  .cover .rs span i { font-style: normal; color: var(--acc); margin-right: 10px; font-weight: 700; }
   .cover .url { margin-top: 64px; font-size: 21px; color: var(--sub); letter-spacing: 0.1em; }
-  .cover .url b { color: var(--gold); font-weight: 600; letter-spacing: 0.06em; }
+  .cover .url b { color: var(--acc); font-weight: 700; letter-spacing: 0.06em; }
   .dash { position: absolute; right: -40px; top: 120px; opacity: 0.9; }
-  .zoom1 { transform: scale(1.06); transform-origin: 50% 0%; }
-  .zoom2 { transform: scale(1.12); transform-origin: 50% 30%; }
-  .zoom3 { transform: scale(1.12); transform-origin: 50% 0%; }
+  .cover .badge {
+    display: inline-flex; align-items: center; gap: 10px; margin-top: 26px;
+    font-size: 17px; letter-spacing: 0.3em; color: var(--acc); font-weight: 700;
+    border: 1px solid var(--acc-line); border-radius: 999px; padding: 9px 22px;
+    width: fit-content; background: var(--acc-soft);
+  }
+  .cover .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
+
+  /* 升级清单 / 5R 清单 */
+  .ledger { margin-top: 44px; position: relative; z-index: 2; }
+  .row {
+    display: flex; align-items: baseline; gap: 28px;
+    padding: 25px 4px 24px; border-top: 1px solid var(--line);
+  }
+  .row:last-child { border-bottom: 1px solid var(--line); }
+  .row .idx {
+    font-family: Georgia, "Times New Roman", serif; font-size: 40px; font-weight: 400;
+    letter-spacing: 0.06em; min-width: 72px; line-height: 1;
+  }
+  .row .what { font-size: 30px; font-weight: 700; letter-spacing: 0.04em; min-width: 200px; color: var(--ink); }
+  .row .how { font-size: 21px; color: var(--sub); font-weight: 400; letter-spacing: 0.03em; line-height: 1.55; }
+  /* 逐行彩色序号 */
+  .ledger .row:nth-child(1) .idx, .ledger .row:nth-child(1) .letter { color: var(--gold); }
+  .ledger .row:nth-child(2) .idx, .ledger .row:nth-child(2) .letter { color: var(--teal); }
+  .ledger .row:nth-child(3) .idx, .ledger .row:nth-child(3) .letter { color: var(--blue); }
+  .ledger .row:nth-child(4) .idx, .ledger .row:nth-child(4) .letter { color: var(--purple); }
+  .ledger .row:nth-child(5) .idx, .ledger .row:nth-child(5) .letter { color: var(--coral); }
+
+  .row .letter {
+    font-family: Georgia, serif; font-size: 52px; min-width: 72px; line-height: 1;
+  }
+  .row .en { font-size: 17px; letter-spacing: 0.24em; margin-left: 12px; font-weight: 700; color: var(--dim); }
+
+  /* CTA */
+  .cta { justify-content: center; }
+  .cta .title { font-size: 96px; line-height: 1.28; }
+  .cta .urlbox {
+    margin-top: 56px; padding: 30px 36px; border-radius: 18px;
+    border: 1px solid var(--acc-line); background: rgba(255,255,255,0.78);
+    position: relative; z-index: 2;
+    box-shadow: 0 16px 36px rgba(20,33,46,0.08);
+  }
+  .cta .urlbox .lab { font-size: 16px; letter-spacing: 0.32em; color: var(--dim); }
+  .cta .urlbox .u { margin-top: 12px; font-size: 30px; font-weight: 700; color: var(--ink); letter-spacing: 0.04em; }
+  .cta .urlbox .code { margin-top: 14px; font-size: 19px; color: var(--sub); letter-spacing: 0.18em; }
+  .cta .urlbox .code b { color: var(--acc); font-weight: 700; }
+  .cta .en { margin-top: 30px; font-size: 21px; letter-spacing: 0.42em; color: var(--sub); }
+  .cta .rs { display: flex; gap: 14px; margin-top: 52px; flex-wrap: wrap; }
+  .cta .rs span {
+    font-size: 18px; letter-spacing: 0.14em; padding: 11px 22px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--ink); background: rgba(255,255,255,0.7);
+    font-weight: 500;
+  }
+  .cta .rs span i { font-style: normal; color: var(--acc); margin-right: 9px; font-weight: 700; }
 </style>
 </head>
 <body>
 <div class="board">
 
-  <!-- 1 · 封面 -->
-  <div class="card cover" id="c1">
+  <!-- 1 · 封面（炫彩） -->
+  <div class="card cover tone-mix" id="c1">
     <svg class="dash" width="760" height="860" viewBox="0 0 760 860" fill="none" aria-hidden="true">
       <path d="M60 760 C 180 700, 200 560, 330 520 C 460 480, 480 340, 600 300 C 660 280, 690 220, 720 170"
-        stroke="#C8862F" stroke-width="2.5" stroke-dasharray="2 14" stroke-linecap="round" opacity="0.55"/>
+        stroke="#C8862F" stroke-width="2.5" stroke-dasharray="2 14" stroke-linecap="round" opacity="0.6"/>
       <circle cx="60" cy="760" r="7" fill="#C8862F"/>
-      <circle cx="330" cy="520" r="6" fill="rgba(200,134,47,.6)"/>
-      <circle cx="600" cy="300" r="6" fill="rgba(200,134,47,.45)"/>
-      <circle cx="720" cy="170" r="8" fill="#F3EFE8"/>
+      <circle cx="330" cy="520" r="6" fill="rgba(200,134,47,.55)"/>
+      <circle cx="600" cy="300" r="6" fill="rgba(139,99,184,.5)"/>
+      <circle cx="720" cy="170" r="8" fill="#3B6FA8"/>
     </svg>
     <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
     <div class="brandline">连接世界 · 重见此地</div>
+    <div class="badge">UPGRADE · 全新升级</div>
     <h1 class="title">把一次旅行，<br /><em>想清楚</em>再出发。</h1>
-    <div class="en">FROM A WISH TO A WORKABLE PLAN</div>
+    <div class="en">MULTI-CITY · REAL TRANSPORT · SMARTER PLAN</div>
     <div class="rs">
       <span><i>R</i>Roam 漫游</span>
       <span><i>R</i>Route 路径</span>
@@ -116,83 +208,148 @@
     <div class="foot"><span>01 / COVER</span><span class="r"><span class="dot"></span>LINK-R WORLD</span></div>
   </div>
 
-  <!-- 2 · 世界地图入口 -->
-  <div class="card" id="c2">
-    <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">在世界地图上，<br />跳着跳着就把旅行<em>想清楚了</em>。</h2>
-    <p class="sub">不摆一张长问卷。沿着一条发光的路径走七步，<br />每答一小步，你的旅行就成形一分。</p>
-    <div class="shot"><img src="../qa/moments/01-worldmap.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>START</b> · 游戏化旅程采集</span></div>
+  <!-- 2 · 升级清单（多彩序号） -->
+  <div class="card tone-gold" id="c2">
+    <div class="eyebrow">WHAT'S NEW<span class="rule"></span></div>
+    <h2 class="title">这一次，<br />把「想清楚」<em>做得更远</em>。</h2>
+    <div class="ledger">
+      <div class="row">
+        <div class="idx">01</div>
+        <div class="what">多城连线</div>
+        <div class="how">多选几座城，按点击顺序连成一条路线，<br />再点一次取消，373 城全量可搜。</div>
+      </div>
+      <div class="row">
+        <div class="idx">02</div>
+        <div class="what">真实交通</div>
+        <div class="how">航班 · 自驾 · 火车，班次参考与费用<br />直接进日程，城际与当地分层看清。</div>
+      </div>
+      <div class="row">
+        <div class="idx">03</div>
+        <div class="what">AI 重建行程</div>
+        <div class="how">一句愿望生成三档方案，<br />按本档 AI 路线一键重建逐日行程。</div>
+      </div>
+      <div class="row">
+        <div class="idx">04</div>
+        <div class="what">自动折叠</div>
+        <div class="how">非必要信息自动收起，行程核心一行看全，<br />手机端一眼干净。</div>
+      </div>
+      <div class="row">
+        <div class="idx">05</div>
+        <div class="what">地图图层</div>
+        <div class="how">标签几何去重叠、坐标标注不再被裁，<br />图层完整显示。</div>
+      </div>
+    </div>
     <div class="foot"><span class="no">02</span><span class="r"><span class="dot"></span>EXPLORE FIRST, FILL LATER</span></div>
   </div>
 
-  <!-- 3 · 七个小问题 -->
-  <div class="card" id="c3">
+  <!-- 3 · 多城连线（青绿） -->
+  <div class="card tone-teal" id="c3">
     <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">七个小问题，<br />代替<em>一张长问卷</em>。</h2>
-    <p class="sub">出发时间 · 出发地 · 目的地 · 天数 · 风格 · 个性化 · 确认。<br />跳过的都会留成草稿，回来接着走。</p>
-    <div class="shot"><img src="../qa/moments/02-where.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>7 STEPS</b> · 从念头到出发</span></div>
-    <div class="foot"><span class="no">03</span><span class="r"><span class="dot"></span>EXPLORE FIRST, FILL LATER</span></div>
+    <h2 class="title">多选几座城，<br />连成<em>一条路线</em>。</h2>
+    <p class="sub">大理 → 丽江 → 腾冲，点几下就成形；<br />按点击顺序连线，全量城市随搜随加。</p>
+    <div class="shot"><img src="../qa/fix-1-city-picker-collapsed.png" alt="" /></div>
+    <div class="kicker"><span class="tag"><b>MULTI-CITY</b> · 多城连线</span></div>
+    <div class="foot"><span class="no">03</span><span class="r"><span class="dot"></span>CONNECT THE DOTS</span></div>
   </div>
 
-  <!-- 4 · 旅行画像 -->
-  <div class="card" id="c4">
+  <!-- 4 · 真实交通（蓝） -->
+  <div class="card tone-blue" id="c4">
     <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">你的旅行画像，<br /><em>每一行都能改</em>。</h2>
-    <p class="sub">哪一行想改，点「改」就跳回去，不用重新来一遍。<br />确认那一刻，行程已经在生成。</p>
-    <div class="shot"><img src="../qa/moments/04-profile.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>PROFILE</b> · 旅行画像确认</span></div>
-    <div class="foot"><span class="no">04</span><span class="r"><span class="dot"></span>EXPLORE FIRST, FILL LATER</span></div>
+    <h2 class="title">航班、自驾、火车，<br /><em>真实数据</em>帮你选。</h2>
+    <p class="sub">去程返程班次参考 · 城际与当地交通分层，<br />每一段的费用与时间，都进预算。</p>
+    <div class="shot"><img class="zoom-transport" src="../qa/ai-plan-desktop.png" alt="" /></div>
+    <div class="kicker"><span class="tag"><b>TRANSPORT</b> · 真实交通决策</span></div>
+    <div class="foot"><span class="no">04</span><span class="r"><span class="dot"></span>REAL ROUTES, REAL HOURS</span></div>
   </div>
 
-  <!-- 5 · 工作台 -->
-  <div class="card" id="c5">
+  <!-- 5 · AI 三档规划（紫） -->
+  <div class="card tone-purple" id="c5">
     <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
     <h2 class="title">一句愿望，<br />换来一份<em>完整的计划</em>。</h2>
-    <p class="sub">主题、配色、穿搭建议、吃住行全包预算区间，<br />一眼先看懂这趟旅行长什么样。</p>
+    <p class="sub">DeepSeek 三档规划：想省心、想尽兴、想深度，<br />选定一档，逐日行程立即重建。</p>
     <div class="shot"><img class="zoom3" src="../qa/moments/05-workbench-top.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>WORKBENCH</b> · 行程工作台</span></div>
+    <div class="kicker"><span class="tag"><b>AI PLAN</b> · 三档智能规划</span></div>
     <div class="foot"><span class="no">05</span><span class="r"><span class="dot"></span>ONE WISH, ONE PLAN</span></div>
   </div>
 
-  <!-- 6 · 逐日时间轴 -->
-  <div class="card" id="c6">
+  <!-- 6 · 自动折叠（琥珀） -->
+  <div class="card tone-amber" id="c6">
     <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">几点出门、几点开玩、几点收尾，<br /><em>每个小时都算得清</em>。</h2>
-    <p class="sub">真实门店、开放时段、人均消费、步行里程——<br />每块都能编辑，改完预算与地图立即重算。</p>
-    <div class="shot"><img src="../qa/moments/06-itinerary.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>DAY BY DAY</b> · 逐日时间轴</span></div>
-    <div class="foot"><span class="no">06</span><span class="r"><span class="dot"></span>REAL PLACES, REAL HOURS</span></div>
+    <h2 class="title">非必要信息，<br /><em>自动折叠</em>。</h2>
+    <p class="sub">路线、天数、日期一行看全，详情随开随合；<br />排版整齐，手机端清爽到底。</p>
+    <div class="shot phone"><img src="../qa/fix-4-workbench-mobile.png" alt="" /></div>
+    <div class="kicker"><span class="tag"><b>INTERFACE</b> · 界面进化</span></div>
+    <div class="foot"><span class="no">06</span><span class="r"><span class="dot"></span>LESS NOISE, MORE JOURNEY</span></div>
   </div>
 
-  <!-- 7 · 真实地图 -->
-  <div class="card" id="c7">
+  <!-- 7 · 地图图层（青绿） -->
+  <div class="card tone-teal" id="c7">
     <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">当天的地点，<br />在<em>真实地图</em>上按天点亮。</h2>
-    <p class="sub">哪天走哪片、哪些还没排进去，一眼看穿；<br />附近的可去地点随点随加。</p>
-    <div class="shot"><img class="zoom1" src="../qa/moments/07-map.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>REAL MAP</b> · 腾讯地图实景</span></div>
+    <h2 class="title">地图图层，<br /><em>完整显示</em>。</h2>
+    <p class="sub">针点标签几何去重叠、坐标标注不再被裁；<br />当天的地点，在真实地图上按天点亮。</p>
+    <div class="shot contain"><img src="../qa/moments/07-map-crop.png" alt="" /></div>
+    <div class="kicker"><span class="tag"><b>MAP</b> · 腾讯地图实景</span></div>
     <div class="foot"><span class="no">07</span><span class="r"><span class="dot"></span>SEE WHERE YOUR DAY GOES</span></div>
   </div>
 
-  <!-- 8 · 特色住宿 -->
-  <div class="card" id="c8">
-    <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">住哪儿，<br />交给<em>你的行程</em>来排序。</h2>
-    <p class="sub">连锁、民宿、度假、精品，按你的行程与节奏重排，<br />再给一句「适不适合这趟」的实话。</p>
-    <div class="shot"><img src="../qa/moments/08-stay.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>STAY</b> · 特色住宿推荐</span></div>
-    <div class="foot"><span class="no">08</span><span class="r"><span class="dot"></span>STAY WHERE YOUR DAYS GO</span></div>
+  <!-- 8 · 五个 R（逐行彩色） -->
+  <div class="card tone-mix" id="c8">
+    <div class="eyebrow">FIVE R<span class="rule"></span></div>
+    <h2 class="title">五个 R，<br />一种<em>旅行方式</em>。</h2>
+    <div class="ledger">
+      <div class="row">
+        <div class="letter">R</div>
+        <div class="what">Roam 漫游<span class="en">EXPLORE</span></div>
+        <div class="how">在世界地图上跳着跳着，<br />把想去哪儿想清楚。</div>
+      </div>
+      <div class="row">
+        <div class="letter">R</div>
+        <div class="what">Route 路径<span class="en">ROUTE</span></div>
+        <div class="how">几点出门、几点收尾，<br />每个小时都算得清。</div>
+      </div>
+      <div class="row">
+        <div class="letter">R</div>
+        <div class="what">Relate 相遇<span class="en">RELATE</span></div>
+        <div class="how">和谁去、什么节奏，<br />行程围着人来排。</div>
+      </div>
+      <div class="row">
+        <div class="letter">R</div>
+        <div class="what">Real 真实<span class="en">REAL</span></div>
+        <div class="how">真实门店、开放时段、<br />人均消费与步行里程。</div>
+      </div>
+      <div class="row">
+        <div class="letter">R</div>
+        <div class="what">Remember 记忆<span class="en">REMEMBER</span></div>
+        <div class="how">沉淀一张 World Memory，<br />下一次旅行更懂你。</div>
+      </div>
+    </div>
+    <div class="foot"><span class="no">08</span><span class="r"><span class="dot"></span>ROAM · ROUTE · RELATE · REAL · REMEMBER</span></div>
   </div>
 
-  <!-- 9 · 行程图 -->
-  <div class="card" id="c9">
-    <div class="eyebrow">LINK-R WORLD<span class="rule"></span></div>
-    <h2 class="title">一键生成行程图，<br /><em>发给同行的人</em>。</h2>
-    <p class="sub">左行程 · 右地图 · 底部照片带，一图说完这趟旅行；<br />PNG 直接保存，群里一贴就懂。</p>
-    <div class="shot"><img class="zoom2" src="../qa/moments/09-poster.png" alt="" /></div>
-    <div class="kicker"><span class="tag"><b>SHARE</b> · 一键生成行程图</span></div>
+  <!-- 9 · CTA（全炫彩） -->
+  <div class="card cta tone-mix" id="c9">
+    <svg class="dash" width="760" height="860" viewBox="0 0 760 860" fill="none" aria-hidden="true">
+      <path d="M60 760 C 180 700, 200 560, 330 520 C 460 480, 480 340, 600 300 C 660 280, 690 220, 720 170"
+        stroke="#8B63B8" stroke-width="2.5" stroke-dasharray="2 14" stroke-linecap="round" opacity="0.55"/>
+      <circle cx="60" cy="760" r="7" fill="#C8862F"/>
+      <circle cx="330" cy="520" r="6" fill="rgba(47,143,130,.65)"/>
+      <circle cx="720" cy="170" r="8" fill="#3B6FA8"/>
+    </svg>
+    <div class="eyebrow">START NOW<span class="rule"></span></div>
+    <h2 class="title">想清楚，<br /><em>再出发</em>。</h2>
+    <div class="en">FROM A WISH TO A WORKABLE PLAN</div>
+    <div class="urlbox">
+      <div class="lab">WEB ACCESS · 网页直达</div>
+      <div class="u">linkr-trip-workbench.app.workbuddy.host</div>
+      <div class="code">分享码 SHARE CODE · <b>DBSVLUQQGB</b></div>
+    </div>
+    <div class="rs">
+      <span><i>R</i>Roam 漫游</span>
+      <span><i>R</i>Route 路径</span>
+      <span><i>R</i>Relate 相遇</span>
+      <span><i>R</i>Real 真实</span>
+      <span><i>R</i>Remember 记忆</span>
+    </div>
     <div class="foot"><span class="no">09</span><span class="r"><span class="dot"></span>LINK-R WORLD · 连接世界，重见此地</span></div>
   </div>
 
