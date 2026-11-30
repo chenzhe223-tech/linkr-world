@@ -8,8 +8,8 @@ import {
   transitCityNames,
   withService,
 } from './skeleton';
-import { planFromSkeleton } from './journey';
-import type { LegService, SkeletonLeg } from './types';
+import { planFromSkeleton, skeletonCityWindows } from './journey';
+import type { LegService, SkeletonLeg, TripLeg } from './types';
 
 /** 用户原话（这次改造的验收基准） */
 const USER_TEXT =
@@ -180,5 +180,30 @@ describe('P0 abbreviated return date', () => {
   it('does not invent an impossible February return date', () => {
     const legs = parseLegsFromText('2月10日从上海飞昆明，第二天飞腾冲，玩到31日返程', { startDate: '2026-02-10', origin: '上海' });
     expect(legs).toHaveLength(2);
+  });
+});
+
+
+describe('P0 city-specific availability windows', () => {
+  const leg = (id:string, dayIndex:number, from:string, to:string, startMin:number,endMin:number,confirmed=true):TripLeg => ({
+    id,dayIndex,from,to,startMin,endMin,confirmed,kind:'intercity',dateISO:'2026-12-11',mode:'飞机',
+    hubStartMin:startMin+90,hubEndMin:endMin-60,minutes:endMin-startMin-150,
+    accessBefore:90,accessAfter:60,fare:null,time:'',hubTime:'',basis:'test fixture',overnight:endMin>=1440
+  });
+  it('preserves Kunming morning and Tengchong evening separately', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',1,'昆明','腾冲',930,1155)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([{lo:510,hi:900,city:'昆明'},{lo:1185,hi:1350,city:'腾冲'}]);
+  });
+  it('does not schedule during an overnight journey', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,2100)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([{lo:690,hi:1350,city:'昆明'}]);
+  });
+  it('does not claim an available window on an unselected transfer day', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',1,'昆明','腾冲',930,1155,false)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([]);
+  });
+  it('keeps only destination time before returning home', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',2,'昆明','上海',930,1155)];
+    expect(skeletonCityWindows(legs,2,'上海').windows).toEqual([{lo:510,hi:900,city:'昆明'}]);
   });
 });

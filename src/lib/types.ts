@@ -125,6 +125,8 @@ export type JourneyRole = 'departure' | 'full' | 'transit' | 'return';
 export interface Span {
   lo: number;
   hi: number;
+  /** City for skeleton-driven windows; legacy estimates have no per-window city. */
+  city?: string;
 }
 
 /** 单日时间预算：窗口 → 扣掉必要项 → 实际可游玩 */

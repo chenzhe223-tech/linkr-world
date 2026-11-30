@@ -387,6 +387,8 @@ export interface DaySlot {
 
 export interface LegPlan {
   legs: TripLeg[];
+  /** True only for user-defined transport skeleton, not estimated legacy route. */
+  skeletonDriven?: boolean;
   days: DaySlot[];
   mode: 'round-trip' | 'open-jaw';
   oneWay: boolean;
@@ -435,7 +437,7 @@ const INTENT_SLOT_MIN: Record<string, number> = {
 
 function cityIdOfName(name: string): string {
   const hit = Object.values(CITY_BY_ID).find((c) => c.name === name);
-  return hit ? hit.id : '';
+  return hit ? hit.id : ALL_CITY_BY_NAME.get(name)?.key ?? '';
 }
 
 const ACCESS_BEFORE: Record<string, number> = { flight: 90, train: 45, drive: 15, bus: 20 };
@@ -596,6 +598,7 @@ export function planFromSkeleton(input: JourneyInput): LegPlan {
   return {
     legs,
     days,
+    skeletonDriven: true,
     mode: input.returnMode,
     oneWay: input.oneWay,
     origin: originName,
@@ -842,6 +845,54 @@ export function planJourneyLegs(input: JourneyInput): LegPlan {
  *  上界 = 返程实际出发 − 接驳候车 − 30 分钟回住处取行李（返程日，倒推）
  * 一天同时受去程与返程约束时取交集（例如一日往返）。
  */
+/** 已选班次驱动的分城市时间窗，跨午夜按绝对分钟切片。 */
+export function skeletonCityWindows(
+  legs: TripLeg[], dayIndex: number, origin: string
+): { windows: Span[]; note: string } {
+  const dayStart = dayIndex * 1440 + DAY_START_MIN;
+  const dayEnd = dayIndex * 1440 + DAY_END_MIN;
+  const dayZero = dayIndex * 1440;
+  const ordered = legs.slice().sort((a,b) => a.dayIndex*1440+a.startMin - b.dayIndex*1440-b.startMin);
+  const windows: Span[] = [];
+  let city = ordered[0]?.from || origin;
+  let cursor = -Infinity;
+  let uncertain = false;
+  let disconnected = false;
+  const add = (until: number) => {
+    const lo = Math.max(cursor, dayStart), hi = Math.min(until, dayEnd);
+    if (!uncertain && city && city !== origin && lo < hi) windows.push({lo:lo-dayZero,hi:hi-dayZero,city});
+  };
+  for (const l of ordered) {
+    const start = l.dayIndex*1440+l.startMin-PACK_BEFORE_LEAVE_MIN;
+    const end = l.dayIndex*1440+l.endMin+REST_AFTER_ARRIVAL_MIN;
+    if (!l.confirmed) {
+      // Unknown departure/arrival cannot create a confirmed window on the transfer day.
+      const unknownStart = l.dayIndex*1440;
+      add(unknownStart);
+      cursor = Math.max(cursor, unknownStart+1440);
+      uncertain = true;
+      city = l.to;
+      continue;
+    }
+    if (city !== l.from || start < cursor && !uncertain) {
+      disconnected = true;
+      if (end > dayStart && start < dayEnd) return {windows:[],note:'交通段重叠或城市不连续，请调整班次后再规划'};
+    }
+    add(start);
+    cursor = Math.max(cursor,end);
+    city = l.to;
+    uncertain = false;
+  }
+  add(Infinity);
+  // A later day after a pending service is tentative, never claim a verified window.
+  const pendingBefore = ordered.some(l => !l.confirmed && l.dayIndex <= dayIndex);
+  if (pendingBefore) {
+    return {windows, note: windows.length ? '班次尚有待确认项；以下时间窗仅为暂定，出发前需核实' : '班次待确认或未在目的地，暂无可确认的游玩时间窗'};
+  }
+  const note = windows.map(w => (w.city || '')+' '+formatClock(w.lo)+'–'+formatClock(w.hi)).join('；');
+  return {windows,note:note || (disconnected ? '交通路线不连续，请核对' : '当天无目的地游玩时间窗')};
+}
+
 function windowsForDay(
   slot: DaySlot,
   legs: TripLeg[],
@@ -891,7 +942,9 @@ function windowsForDay(
  */
 export function dayConstraints(plan: LegPlan): DayBudget[] {
   return plan.days.map((slot) => {
-    const { windows, note } = windowsForDay(slot, plan.legs, plan.mode);
+    const { windows, note } = plan.skeletonDriven
+      ? skeletonCityWindows(plan.legs, slot.dayIndex, plan.origin)
+      : windowsForDay(slot, plan.legs, plan.mode);
     const windowMinutes = spanMinutes(windows);
     const dayLegs = plan.legs.filter((l) => l.dayIndex === slot.dayIndex);
     const travelMinutes = dayLegs.reduce((s, l) => s + l.minutes, 0);
@@ -1145,7 +1198,7 @@ export function buildLifecycle(input: JourneyInput, items: ItineraryItem[] = [])
 
   const pending = plan.pending.slice();
   if (plan.hasTransport) {
-    pending.push('往返与城际交通均为按距离与当季票价的估算区间，未预订；出发前请在 12306 / 航司确认班次');
+    pending.push(plan.skeletonDriven ? '已选班次以查询时数据为准，选定不等于预订；出票前请再次核实。' : '往返与城际交通均为按距离与当季票价的估算区间，未预订；出发前请在 12306 / 航司确认班次');
   }
 
   const noOrigin = !input.origin.trim();
