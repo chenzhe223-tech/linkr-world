@@ -20,7 +20,7 @@ export interface Place {
   nameEn: string;
   /** 行政区／片区 */
   district: string;
-  /** 纬度（WGS84，示意地图排布用） */
+  /** 纬度（WGS84）；未核验点位使用 NaN，禁止用于地图定位。 */
   lat: number;
   lng: number;
   status: PlaceStatus;
