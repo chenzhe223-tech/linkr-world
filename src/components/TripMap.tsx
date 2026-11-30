@@ -85,7 +85,7 @@ export function TripMap({ trip, selectedDay, selectedItemId, onSelectItem, focus
 
   return (
     <div className="map-host" data-testid="trip-map">
-      {omitted > 0 && <p role="status" style={{ fontSize: 12, padding: '4px 8px' }}>{omitted} 处地点坐标未核验，暂不标注在地图上。请先核实地址。</p>}
+      {omitted > 0 && <p role="status" style={{ fontSize: 12, padding: '4px 8px' }}>{omitted} 处地点的坐标待确认，暂未标在地图上。请先核对地址。</p>}
       <ChinaMap
         places={places}
         states={states}

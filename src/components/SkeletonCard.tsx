@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { IntentSlot, LegMode, SkeletonLeg } from '../lib/types';
 import {
   INTENT_SLOT_LABEL,
@@ -23,12 +23,20 @@ interface Props {
 }
 
 export default function SkeletonCard({ legs, onChange, onReparse, detected }: Props) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [options, setOptions] = useState<Record<string, ScheduleOption[]>>({});
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [queryKeys, setQueryKeys] = useState<Record<string, string>>({});
-  const queryKey = (l: SkeletonLeg) => [l.mode, l.from, l.to, l.dateISO].join('|');
+  const requestId = useRef(0);
+  const [query, setQuery] = useState<{
+    key: string;
+    busy: boolean;
+    options: ScheduleOption[];
+    note: string;
+  } | null>(null);
+  const queryKey = (leg: SkeletonLeg) =>
+    JSON.stringify([leg.id, leg.mode, leg.from, leg.to, leg.dateISO]);
+
+  const closeQuery = () => {
+    requestId.current += 1;
+    setQuery(null);
+  };
 
   if (legs.length === 0) {
     return (
@@ -58,16 +66,13 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
   };
 
   const runQuery = async (leg: SkeletonLeg) => {
-    setBusyId(leg.id);
-    setOptions(o => ({ ...o, [leg.id]: [] }));
-    setQueryKeys(o => ({ ...o, [leg.id]: queryKey(leg) }));
-    setNotes((n) => ({ ...n, [leg.id]: '' }));
+    const id = ++requestId.current;
+    const key = queryKey(leg);
+    setQuery({ key, busy: true, options: [], note: '' });
     const res = await querySchedule(leg.mode, leg.from, leg.to, leg.dateISO);
-    setBusyId(null);
+    if (id !== requestId.current) return;
     if (!res.ok) {
-      setOptions((o) => ({ ...o, [leg.id]: [] }));
-      setNotes((n) => ({ ...n, [leg.id]: res.message }));
-      setOpenId(leg.id);
+      setQuery({ key, busy: false, options: [], note: res.message });
       return;
     }
     // 意向时段优先：把符合时段的排前面，但不隐藏其它班次
@@ -86,12 +91,13 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
       };
       return score(a) - score(b);
     });
-    setOptions((o) => ({ ...o, [leg.id]: ranked }));
-    setNotes((n) => ({
-      ...n,
-      [leg.id]: `查到 ${ranked.length} 趟，数据来源：${SCHEDULE_SOURCE_LABEL[res.source as keyof typeof SCHEDULE_SOURCE_LABEL] ?? res.source}${res.cached ? '（缓存）' : ''}`,
-    }));
-    setOpenId(leg.id);
+    const sources = [...new Set(ranked.map(option => SCHEDULE_SOURCE_LABEL[option.source]))];
+    setQuery({
+      key,
+      busy: false,
+      options: ranked,
+      note: `查到 ${ranked.length} 趟，数据来源：${sources.join('、')}${res.cached ? '（缓存）' : ''}`,
+    });
   };
 
   return (
@@ -99,7 +105,7 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
       <div className="sk-head">
         <span className="sk-title">行程骨架</span>
         <span className="sk-hint">
-          时刻只来自真实班次：选中的段锁定官方起降时刻，没选的段标「待选班次」，不会替你编时间
+          时刻只来自真实班次：选定后沿用该来源的出发和抵达时刻，没选的段标「待选班次」，不会替你编时间
         </span>
         {onReparse && (
           <button type="button" className="sk-reparse" onClick={onReparse} data-testid="skeleton-parse">
@@ -111,9 +117,9 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
       <ul className="sk-list">
         {legs.map((leg, i) => {
           const confirmed = isLegConfirmed(leg);
-          const currentQuery = queryKeys[leg.id] === queryKey(leg);
-          const list = currentQuery ? options[leg.id] ?? [] : [];
-          const open = openId === leg.id && currentQuery;
+          const currentQuery = query?.key === queryKey(leg) ? query : null;
+          const list = currentQuery?.options ?? [];
+          const open = !!currentQuery && !currentQuery.busy;
           return (
             <li key={leg.id} className={`sk-leg${confirmed ? ' is-locked' : ''}`} data-testid={`skeleton-leg-${i}`}>
               <div className="sk-leg-main">
@@ -134,10 +140,10 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
                   type="button"
                   className="sk-btn"
                   data-testid={`skeleton-query-${i}`}
-                  disabled={busyId === leg.id}
-                  onClick={() => (open ? setOpenId(null) : runQuery(leg))}
+                  disabled={currentQuery?.busy}
+                  onClick={() => (open ? closeQuery() : runQuery(leg))}
                 >
-                  {busyId === leg.id ? '查询中…' : confirmed ? '换班次' : `查真实${LEG_MODE_LABEL[leg.mode]}`}
+                  {currentQuery?.busy ? '查询中…' : confirmed ? '换班次' : `查真实${LEG_MODE_LABEL[leg.mode]}`}
                 </button>
                 {confirmed && (
                   <button
@@ -205,13 +211,13 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
                 </button>
               </div>
 
-              {currentQuery && notes[leg.id] && <p className="sk-note">{notes[leg.id]}</p>}
+              {currentQuery?.note && list.length > 0 && <p className="sk-note">{currentQuery.note}</p>}
 
               {open && (
                 <div className="sk-options" data-testid={`skeleton-options-${i}`}>
                   {list.length === 0 ? (
                     <p className="sk-option-empty">
-                      {notes[leg.id] || '没有查到班次'}。你可以改日期 / 时段后再查，或保留「待选班次」——
+                      {currentQuery?.note || '没有查到班次'}。你可以改日期 / 时段后再查，或保留「待选班次」——
                       规划会按意向时段排，但不会写死具体时间。
                     </p>
                   ) : (
@@ -224,7 +230,7 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
                             data-testid={`skeleton-option-${i}-${j}`}
                             onClick={() => {
                               onChange(legs.map((l) => (l.id === leg.id ? withService(l, o) : l)));
-                              setOpenId(null);
+                              closeQuery();
                             }}
                           >
                             <span className="so-no">{o.no}</span>
@@ -234,7 +240,7 @@ export default function SkeletonCard({ legs, onChange, onReparse, detected }: Pr
                             </span>
                             <span className="so-carrier">{o.carrier}</span>
                             <span className="so-dur">{o.durationText}</span>
-                            <span className="so-stops">{o.stops ? o.via || `经停${o.stops}次` : '直飞'}</span>
+                            <span className="so-stops">{o.stops ? o.via || `经停${o.stops}次` : leg.mode === 'flight' ? '直飞' : '直达'}</span>
                             <span className="so-ports num">
                               {o.fromCode}–{o.toCode}
                             </span>
