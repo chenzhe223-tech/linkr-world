@@ -226,11 +226,23 @@ function Detail({ lifecycle: lc }: { lifecycle: TripLifecycle }) {
                     <span className="cl-route">
                       {l.from} → {l.to} · {l.mode}
                     </span>
-                    <span className="cl-est">估算 · 待确认</span>
+                    <span className={`cl-est${l.confirmed ? ' is-real' : ''}`}>
+                      {l.confirmed ? '真实班次 · 已锁定' : '待选班次 · 未锁定'}
+                    </span>
                   </div>
                   <p className="cl-time num">
-                    离开住处 {formatClock(l.startMin)} · 枢纽 {l.hubTime} · 抵达落脚 {formatClock(l.endMin)}
-                    {l.overnight ? ' · 跨日' : ''}
+                    {l.confirmed ? (
+                      <>
+                        枢纽 {l.hubTime} · 离开住处 {formatClock(l.startMin)} · 抵达落脚{' '}
+                        {formatClock(l.endMin)}
+                        {l.overnight ? ' · 跨日' : ''}
+                      </>
+                    ) : (
+                      <>
+                        {l.mode}时刻待定（{l.hubTime}）
+                        {l.overnight ? ' · 跨日' : ''}
+                      </>
+                    )}
                   </p>
                   <p className="cl-basis">{l.basis}</p>
                 </li>
@@ -275,11 +287,11 @@ function Detail({ lifecycle: lc }: { lifecycle: TripLifecycle }) {
             style={{ background: st.bg, borderColor: st.color }}
             data-testid="closure-status"
           >
-            <p style={{ color: st.color, fontWeight: 600, fontSize: 13 }}>
+            <p style={{ color: st.color, fontWeight: 600, fontSize: 14.75 }}>
               {st.label}
               {f.suggestedDays ? ` · 建议延长到 ${f.suggestedDays} 天` : ''}
             </p>
-            <p style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.65 }}>{st.note}</p>
+            <p style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.65 }}>{st.note}</p>
 
             {f.issues.length > 0 ? (
               <ul className="closure-issues">

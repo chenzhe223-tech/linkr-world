@@ -6,7 +6,6 @@
 //     免费申请的 Web Service Key（lbs.qq.com → 控制台 → 创建应用 → 勾选 WebServiceAPI）。
 //     Key 只存本机 localStorage，请求走 JSONP，不经过任何中间服务器。
 
-import type { CityId } from '../data/cities';
 import { tripPlacesOfCity } from '../data/tripData';
 
 const TMAP_KEY_STORAGE = 'lrw-tmap-key';
@@ -53,7 +52,7 @@ export interface PlaceHit {
 }
 
 /** 内置精选库的关键词过滤（名称 / 英文名 / 区域 / 提示语） */
-export function searchBuiltIn(cityId: CityId, keyword: string, limit = 8): PlaceHit[] {
+export function searchBuiltIn(cityId: string, keyword: string, limit = 8): PlaceHit[] {
   const kw = keyword.trim().toLowerCase();
   const pool = tripPlacesOfCity(cityId);
   if (!kw) return pool.slice(0, limit).map(toHit);

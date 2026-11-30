@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { climateOfMonth, monthOfISO, type CityInfo } from '../data/cities';
 import type { TripMood } from '../lib/mood';
 import type { DateIssue } from '../lib/consistency';
+import type { SkeletonLeg } from '../lib/types';
 import { AppHeader } from '../brand/AppHeader';
 import { TripPrompt } from './TripPrompt';
 import { CityHero } from './Photo';
@@ -29,6 +30,15 @@ interface LandingProps {
   onOriginChange: (v: string) => void;
   startDate: string;
   onStartDateChange: (v: string) => void;
+  /** 出发时段 / 到离预计时间 / 返程方案（AI 排布边界，随 TripPrompt 透传） */
+  departSlot: 'auto' | 'morning' | 'afternoon' | 'evening';
+  onDepartSlotChange: (v: 'auto' | 'morning' | 'afternoon' | 'evening') => void;
+  arriveTime: string;
+  onArriveTimeChange: (v: string) => void;
+  leaveTime: string;
+  onLeaveTimeChange: (v: string) => void;
+  returnPlan: 'workday' | 'flexible';
+  onReturnPlanChange: (v: 'workday' | 'flexible') => void;
   /** 年龄（选填，个性化节奏） */
   age: string;
   onAgeChange: (v: string) => void;
@@ -39,6 +49,11 @@ interface LandingProps {
   dateIssue?: DateIssue | null;
   onApplyDateFix?: () => void;
   onIgnoreDateFix?: () => void;
+  /** 行程骨架（多段交通的真实班次），随 ...promptProps 透传给 TripPrompt */
+  legs: SkeletonLeg[];
+  onLegsChange: (legs: SkeletonLeg[]) => void;
+  onReparseLegs: () => void;
+  skeletonDetected: boolean;
 }
 
 /** 首屏背景：极光航线，作为"出发台"的呼吸感。 */

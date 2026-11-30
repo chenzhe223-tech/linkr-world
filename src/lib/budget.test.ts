@@ -7,8 +7,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { getCity, type CityId } from '../data/cities';
-import { CITY_RATES } from '../data/cityRates';
-import { createTrip, placeView, tripPlacesOfCity } from '../data/tripData';
+import { CITY_RATES, getCityRates } from '../data/cityRates';
+import { placeView, tripPlacesOfCity } from '../data/tripData';
+import { fixtureTrip as createTrip } from './testPlan';
 import { placesOfCity } from '../data/places';
 import { dayItems, fullBudget, parseTierFromInput } from './tripMath';
 import type { Trip } from './types';
@@ -31,9 +32,9 @@ const CITY_IDS: CityId[] = [
 ];
 
 /** 按目的地城市的真实数据组装大交通方案 */
-function intercityOf(origin: string, cityId: CityId, startDate = '2026-10-13') {
+function intercityOf(origin: string, cityId: string, startDate = '2026-10-13') {
   const city = getCity(cityId)!;
-  const rates = CITY_RATES[cityId];
+  const rates = getCityRates(cityId);
   return planIntercity(
     origin,
     {
@@ -48,7 +49,7 @@ function intercityOf(origin: string, cityId: CityId, startDate = '2026-10-13') {
   );
 }
 
-function tripOf(cityId: CityId, days: number, origin = '', travelers = 1, keywords = ''): Trip {
+function tripOf(cityId: string, days: number, origin = '', travelers = 1, keywords = ''): Trip {
   return { ...createTrip(cityId, { days, keywords }), origin, travelers };
 }
 
@@ -223,13 +224,16 @@ describe('餐饮 · 茶咖 · 甜品：真实门店 + 因人而异', () => {
   });
 
   it('逐日行程都补进了吃饭的地儿 + 一处茶咖甜品，餐饮点位跨天尽量不重复', () => {
+    // 新架构下行程块 id 形如 ai-dN-K；餐饮点位按地点类别（food/cafe/tea/dessert）识别
+    const isFnb = (pid: string) =>
+      ['food', 'cafe', 'tea', 'dessert'].includes(placeView(pid)!.kind);
     for (const id of CITY_IDS) {
       const t = createTrip(id, { days: 5, keywords: '想慢慢吃，也想去咖啡馆坐坐' });
       const fnb: string[] = [];
       const drinks: string[] = [];
       for (let d = 0; d < 5; d++) {
         const list = dayItems(t.items, d);
-        const mine = list.filter((i) => i.id.includes('-fnb-'));
+        const mine = list.filter((i) => isFnb(i.placeId));
         // 一天最多 3 处餐饮（一餐 + 一杯 + 一餐）；松弛有度：默认一天合计不超过 5 块
         // （2026-10-10 用户反馈：不要特种兵式打卡；紧凑/家庭档位另有 4–6 的独立上限）
         expect(mine.length, `${id} D${d + 1}`).toBeGreaterThanOrEqual(2);
@@ -274,7 +278,10 @@ describe('餐饮 · 茶咖 · 甜品：真实门店 + 因人而异', () => {
   it('不同出发日期 / 不同输入，排出来的餐饮店不同（不是千篇一律）', () => {
     const a = createTrip('xian', { days: 2, startDate: '2026-10-13', keywords: '想喝咖啡' });
     const b = createTrip('xian', { days: 2, startDate: '2026-10-13', keywords: '想吃本地小吃' });
-    const fnbOf = (t: typeof a) => t.items.filter((i) => i.id.includes('-fnb-')).map((i) => i.placeId);
+    const fnbOf = (t: typeof a) =>
+      t.items
+        .filter((i) => ['food', 'cafe', 'tea', 'dessert'].includes(placeView(i.placeId)!.kind))
+        .map((i) => i.placeId);
     expect(fnbOf(a).join(',')).not.toBe(fnbOf(b).join(','));
   });
 

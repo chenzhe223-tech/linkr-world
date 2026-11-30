@@ -23,7 +23,8 @@
 // 不反向依赖 tripData.ts，避免循环引用。
 
 import { CITY_BY_ID, getCity, type CityId } from '../data/cities';
-import { CITY_RATES } from '../data/cityRates';
+import { ALL_CITY_BY_NAME } from '../data/citiesAll';
+import { getCityRates } from '../data/cityRates';
 import { findOrigin, normalizeCityName, type OriginCity } from '../data/geo';
 import {
   planIntercity,
@@ -37,14 +38,28 @@ import type {
   ItineraryItem,
   JourneyInput,
   JourneyRole,
+  LegFare,
+  LegKind,
   Span,
   TripFeasibility,
   TripLeg,
   TripLifecycle,
 } from './types';
+import {
+  INTENT_SLOT_LABEL,
+  LEG_MODE_LABEL,
+  SCHEDULE_SOURCE_LABEL,
+  clockPartOf,
+  datePartOf,
+  formatClockShort,
+  skeletonSpan,
+} from './skeleton';
 
-/** 精选路线支持的天数上限（与 tripData.MAX_TRIP_DAYS 同源，这里定义避免循环依赖） */
-export const MAX_PLAN_DAYS = 5;
+/**
+ * 行程天数实用上限（与 tripData.MAX_TRIP_DAYS 同源，这里定义避免循环依赖）。
+ * 2026-11-19 用户反馈：取消「不超过 5 天」限制，天数自由定义 —— 上限只拦 30 天以上的离谱输入。
+ */
+export const MAX_PLAN_DAYS = 30;
 
 /** 一天的起点 / 收尾（分钟）。收尾到 22:30，留出夜宵与小酒馆的时段 */
 export const DAY_START_MIN = 8 * 60 + 30;
@@ -82,6 +97,34 @@ const RETURN_AT: Record<TimePref, number> = {
   afternoon: 15 * 60 + 30,
   evening: 19 * 60,
 };
+
+/**
+ * 工作日返程的目标到家时刻（返程日当天分钟数）：
+ *  · 周日返程 → 21:00 前到家（周日晚从容收尾，周一 9 点上班不误）；
+ *  · 周一返程 → 07:30 前到家（赶早班，09:00 前坐到工位）；
+ *  · 其余日子返程 → 下一个周一还在后面，按 21:00 常规收尾即可。
+ */
+function workdayArriveTargetMin(dateISO: string): number {
+  const wd = dateISO ? new Date(`${dateISO}T12:00:00`).getDay() : -1;
+  if (wd === 1) return 7 * 60 + 30;
+  return 21 * 60;
+}
+
+/** 把交通段整体平移到用户填写的预计时刻（内部时长不变） */
+function shiftLeg(leg: TripLeg, delta: number): TripLeg {
+  if (!delta || !Number.isFinite(delta)) return leg;
+  return {
+    ...leg,
+    startMin: leg.startMin + delta,
+    endMin: leg.endMin + delta,
+    hubStartMin: leg.hubStartMin + delta,
+    hubEndMin: leg.hubEndMin + delta,
+    time: `${formatClock(leg.startMin + delta)}–${formatClock(leg.endMin + delta)}`,
+    hubTime: `${formatClock(leg.hubStartMin + delta)}–${formatClock(leg.hubEndMin + delta)}`,
+    overnight: leg.endMin + delta >= 24 * 60 || leg.startMin + delta < 0,
+    basis: `${leg.basis} · 时刻已按你填写的预计时间对齐`,
+  };
+}
 
 /* ── 小工具（不依赖 tripData，避免循环引用） ─────────────── */
 
@@ -161,7 +204,7 @@ export function allocateDays(totalDays: number, cityCount: number): number[] {
 function cityNode(cityId: string): (OriginCity & { transferNote?: string }) | null {
   const city = getCity(cityId as CityId);
   if (!city) return null;
-  const rates = CITY_RATES[city.id];
+  const rates = getCityRates(city.id);
   return {
     name: city.name,
     lat: city.lat,
@@ -175,6 +218,9 @@ function cityNode(cityId: string): (OriginCity & { transferNote?: string }) | nu
 function resolveNode(name: string): (OriginCity & { transferNote?: string }) | null {
   const hit = findOrigin(name);
   if (hit) return hit;
+  // 全量城市库兜底：出发地写「拉萨」「呼伦贝尔」这类非精选城市也能解析
+  const spot = ALL_CITY_BY_NAME.get(name);
+  if (spot) return cityNode(spot.key);
   const byName = Object.values(CITY_BY_ID).find((c) => c.name === name);
   return byName ? cityNode(byName.id) : null;
 }
@@ -368,15 +414,227 @@ export interface LegPlan {
   recommendReason: string;
   /** 本趟是否有大交通 */
   hasTransport: boolean;
+  /** 返程方案（workday = 赶周一 9:00 上班；flexible = 时间随意） */
+  returnPlan: NonNullable<JourneyInput['returnPlan']>;
 }
 
 /**
  * 规划整条闭环：去程 → 各城 → 返程，并给出每一天的角色与所在城市。
  * 只依赖输入参数（不依赖已排景点），因此可用于「先算时间账、再排景点」。
  */
+/* ── 骨架驱动：时刻只来自真实班次 ──────────────────────────── */
+
+/** 意向时段的默认钟点（只在「班次未定」时用于占位计算，不对外当时刻展示） */
+const INTENT_SLOT_MIN: Record<string, number> = {
+  morning: 9 * 60,
+  noon: 12 * 60 + 30,
+  afternoon: 14 * 60 + 30,
+  evening: 20 * 60 + 30,
+  any: 10 * 60,
+};
+
+function cityIdOfName(name: string): string {
+  const hit = Object.values(CITY_BY_ID).find((c) => c.name === name);
+  return hit ? hit.id : '';
+}
+
+const ACCESS_BEFORE: Record<string, number> = { flight: 90, train: 45, drive: 15, bus: 20 };
+const ACCESS_AFTER: Record<string, number> = { flight: 60, train: 30, drive: 10, bus: 15 };
+
+/**
+ * 由行程骨架直接排布闭环。
+ *
+ * 与估算版的根本区别：交通段的时刻不推算、不猜，只取骨架里锁定的真实班次；
+ * 没锁定班次的段一律标成「待选班次」，时间文案里不出现具体钟点。
+ */
+export function planFromSkeleton(input: JourneyInput): LegPlan {
+  const src = (input.legs ?? []).filter(
+    (l) => l && l.from && l.to && /^\d{4}-\d{2}-\d{2}$/.test(l.dateISO)
+  );
+  if (src.length === 0) return planJourneyLegs({ ...input, legs: undefined });
+  const ordered = src
+    .slice()
+    .sort((a, b) => (a.dateISO === b.dateISO ? 0 : a.dateISO < b.dateISO ? -1 : 1));
+
+  const span = skeletonSpan(ordered);
+  const startDate = span.startISO || input.startDate;
+  const pending: string[] = [];
+  const unlocked = ordered.filter((l) => !l.service).length;
+  if (unlocked > 0) {
+    pending.push(
+      `${unlocked} 段交通还没选定真实班次：这些段只标「待选班次」，不写具体时刻（时刻不能靠估算冒充）`
+    );
+  }
+  const transitOnly = ordered.filter((l) => l.role === 'transit').map((l) => l.to);
+  if (transitOnly.length > 0) {
+    pending.push(
+      `${Array.from(new Set(transitOnly)).join('、')} 按「只落脚」处理：不排景点，只留住宿与次日接驳`
+    );
+  }
+
+  // 逐日城市：当天有抵达就以抵达城市为准，否则沿用前一天
+  const days: DaySlot[] = [];
+  let curCity = ordered[0]?.from ?? '';
+  for (let i = 0; i < span.days; i++) {
+    const dateISO = addDaysISO(startDate, i);
+    const todays = ordered.filter((l) => l.dateISO === dateISO);
+    if (todays.length > 0) curCity = todays[todays.length - 1].to;
+    const isTransfer = todays.length > 0;
+    let role: JourneyRole = 'full';
+    if (i === 0) role = 'departure';
+    else if (i === span.days - 1) role = 'return';
+    else if (isTransfer) role = 'transit';
+    days.push({ dayIndex: i, dateISO, cityId: cityIdOfName(curCity), city: curCity, role });
+  }
+
+  const originName = (input.origin || '').trim() || ordered[0].from;
+  const legs: TripLeg[] = [];
+  let travelMinutes = 0;
+  let intercityMinutes = 0;
+
+  ordered.forEach((l, idx) => {
+    const s = l.service;
+    const kind: LegKind =
+      l.to === originName && idx > 0 ? 'return' : idx === 0 ? 'outbound' : 'intercity';
+    const before = ACCESS_BEFORE[l.mode] ?? 90;
+    const after = ACCESS_AFTER[l.mode] ?? 60;
+    const dayDeltaOf = (iso: string) =>
+      Math.round(
+        (new Date(`${datePartOf(iso)}T00:00:00`).getTime() -
+          new Date(`${l.dateISO}T00:00:00`).getTime()) /
+          86400000
+      );
+    const modeLabel = LEG_MODE_LABEL[l.mode];
+
+    let startMin: number;
+    let endMin: number;
+    let hubStartMin: number;
+    let hubEndMin: number;
+    let timeText: string;
+    let hubTime: string;
+    let confirmed = false;
+    let basis: string;
+    let overnight = false;
+    let fare: LegFare | null = null;
+
+    if (s && s.no) {
+      hubStartMin = clockPartOf(s.depISO) + dayDeltaOf(s.depISO) * 1440;
+      hubEndMin = clockPartOf(s.arrISO) + dayDeltaOf(s.arrISO) * 1440;
+      startMin = hubStartMin - before;
+      endMin = hubEndMin + after;
+      overnight = datePartOf(s.arrISO) !== datePartOf(s.depISO);
+      timeText = `${formatClockShort(startMin)}–${formatClockShort(endMin)}`;
+      hubTime = `${formatClockShort(hubStartMin)}–${formatClockShort(hubEndMin)}`;
+      confirmed = true;
+      const sourceLabel = SCHEDULE_SOURCE_LABEL[s.source] ?? s.source;
+      basis =
+        `真实班次 ${s.no}（${s.carrier || modeLabel}）· ${sourceLabel}` +
+        (s.fetchedAt ? ` · 查询于 ${s.fetchedAt.slice(0, 10)}` : '') +
+        (s.verified ? '' : ' · 非官方源，出票前请再核对一次');
+      if (s.priceCNY != null && s.priceCNY > 0) {
+        fare = {
+          modeKey: l.mode === 'train' ? 'train' : 'flight',
+          direct: (s.stops ?? 0) === 0,
+          transfer: s.stops ? `经停 ${s.stops} 次` : '',
+          low: s.priceCNY,
+          high: s.priceCNY,
+          status: 'estimate',
+          source: `${sourceLabel}参考票价`,
+          asOf: s.fetchedAt ? s.fetchedAt.slice(0, 10) : '',
+          queryUrl: '',
+          queryLabel: '',
+        };
+      }
+    } else {
+      // 未锁定：不编时刻。用意向时段做内部占位（仅供容量估算），对外一律显示「待选班次」
+      const nominal = l.intentMin ?? INTENT_SLOT_MIN[l.intentSlot ?? 'any'] ?? 10 * 60;
+      hubStartMin = nominal;
+      hubEndMin = nominal + 150;
+      startMin = hubStartMin - before;
+      endMin = hubEndMin + after;
+      timeText = '待选班次';
+      hubTime = '待选班次';
+      confirmed = false;
+      basis = `班次未定（意向${l.intentSlot && l.intentSlot !== 'any' ? INTENT_SLOT_LABEL[l.intentSlot] : '时段未指定'}）：选一趟真实${modeLabel}后自动锁定时刻，在此之前不写具体时间`;
+    }
+
+    const minutes = hubEndMin - hubStartMin;
+    if (kind === 'intercity') intercityMinutes += endMin - startMin;
+    else travelMinutes += endMin - startMin;
+
+    legs.push({
+      id: l.id || `sk-${idx}`,
+      kind,
+      dayIndex: Math.max(
+        0,
+        days.findIndex((d) => d.dateISO === l.dateISO)
+      ),
+      dateISO: l.dateISO,
+      from: l.from,
+      to: l.to,
+      mode: modeLabel,
+      startMin,
+      endMin,
+      hubStartMin,
+      hubEndMin,
+      minutes,
+      accessBefore: before,
+      accessAfter: after,
+      fare,
+      time: timeText,
+      hubTime,
+      confirmed,
+      basis,
+      overnight,
+    });
+  });
+
+  const first = legs[0];
+  const last = legs[legs.length - 1];
+  const returnDate = span.endISO;
+
+  return {
+    legs,
+    days,
+    mode: input.returnMode,
+    oneWay: input.oneWay,
+    origin: originName,
+    returnTo: originName,
+    route: input.route,
+    departDate: startDate,
+    returnDate,
+    outboundDepartMin: first ? first.hubStartMin : 0,
+    outboundArriveMin: first ? first.hubEndMin : 0,
+    returnDepartMin: last ? last.hubStartMin : 0,
+    returnArriveMin: last ? last.hubEndMin : 0,
+    totalMinutes: travelMinutes + intercityMinutes,
+    travelMinutes,
+    intercityMinutes,
+    pending,
+    note: `按行程骨架排布：${ordered.length} 段交通，${span.days} 个日历日`,
+    originRecognized: true,
+    originMissing: false,
+    directFlight: null,
+    recommendReason:
+      unlocked > 0
+        ? `已按 ${ordered.length} 段骨架排布；还有 ${unlocked} 段待选班次，选定后时刻即锁定`
+        : `已按 ${ordered.length} 段真实班次排布，时刻全部来自查询结果`,
+    hasTransport: ordered.length > 0,
+    returnPlan: input.returnPlan ?? 'workday',
+  };
+}
+
 export function planJourneyLegs(input: JourneyInput): LegPlan {
+  // 有行程骨架时，一切以骨架为准（含真实班次时刻），不再走估算路径
+  if (input.legs && input.legs.length >= 2) return planFromSkeleton(input);
   const route = (input.route.length > 0 ? input.route : ['shanghai']).slice();
-  const alloc = allocateDays(input.days, route.length);
+  // 城市停留分配：显式 alloc（AI 建议的逐日城市分配）优先，否则均分
+  const alloc =
+    input.alloc &&
+    input.alloc.length === route.length &&
+    input.alloc.reduce((s, n) => s + n, 0) === input.days
+      ? input.alloc.slice()
+      : allocateDays(input.days, route.length);
   const startDate = /^\d{4}-\d{2}-\d{2}$/.test(input.startDate) ? input.startDate : '';
   const departDate = startDate || '';
   const pending: string[] = [];
@@ -403,7 +661,7 @@ export function planJourneyLegs(input: JourneyInput): LegPlan {
       days.push({
         dayIndex: cursor,
         dateISO: startDate ? addDaysISO(startDate, cursor) : '',
-        cityId: rec?.id ?? 'shanghai',
+        cityId: rec?.id ?? '',
         city: rec?.node?.name ?? '目的地',
         role: 'full',
       });
@@ -451,10 +709,15 @@ export function planJourneyLegs(input: JourneyInput): LegPlan {
       node: firstCity.node,
       targetMin: DEPART_AT[input.departPref],
     });
-    push(built.leg, 'travel');
+    // 抵达时刻以用户填写的「预计抵达时间」为准：整段平移对齐（在途时长不变）
+    const outLeg =
+      input.arriveAtMin != null && Number.isFinite(input.arriveAtMin)
+        ? shiftLeg(built.leg, input.arriveAtMin - built.leg.endMin)
+        : built.leg;
+    push(outLeg, 'travel');
     outboundPlan = built.plan;
-    outboundDepartMin = built.leg.hubStartMin;
-    outboundArriveMin = built.leg.hubEndMin;
+    outboundDepartMin = outLeg.hubStartMin;
+    outboundArriveMin = outLeg.hubEndMin;
   }
 
   // 城际
@@ -481,6 +744,7 @@ export function planJourneyLegs(input: JourneyInput): LegPlan {
   // 返程
   const returnTo =
     input.returnMode === 'open-jaw' ? lastCity?.node?.name ?? '' : originName;
+  const returnPlan: NonNullable<JourneyInput['returnPlan']> = input.returnPlan ?? 'flexible';
   if (input.returnMode === 'round-trip' && lastCity?.node && originName) {
     const backNode = (resolveNode(returnTo) ??
       originResolved ??
@@ -497,9 +761,24 @@ export function planJourneyLegs(input: JourneyInput): LegPlan {
       node: backNode,
       targetMin: RETURN_AT[input.returnPref],
     });
-    push(built.leg, 'travel');
-    returnDepartMin = built.leg.hubStartMin;
-    returnArriveMin = built.leg.hubEndMin;
+    // 返程时刻的三级口径：
+    //  1) 用户填写「离开末站预计时间」→ 整段平移到该时刻出发；
+    //  2) 工作日返程（赶周一 9 点上班）→ 到家时刻对齐周日 21:00 / 周一 07:30；
+    //  3) 其余按 returnPref 时段。
+    let backLeg = built.leg;
+    const backDate = days[D - 1]?.dateISO ?? departDate;
+    if (input.leaveAtMin != null && Number.isFinite(input.leaveAtMin)) {
+      backLeg = shiftLeg(backLeg, input.leaveAtMin - backLeg.startMin);
+    } else if (returnPlan === 'workday') {
+      const target = workdayArriveTargetMin(backDate);
+      let delta = target - backLeg.endMin;
+      const minDelta = 5 * 60 - backLeg.startMin; // 枢纽出发不早于 05:00
+      if (delta < minDelta) delta = minDelta;
+      backLeg = shiftLeg(backLeg, delta);
+    }
+    push(backLeg, 'travel');
+    returnDepartMin = backLeg.hubStartMin;
+    returnArriveMin = backLeg.hubEndMin;
   }
 
   const returnDate =
@@ -551,6 +830,7 @@ export function planJourneyLegs(input: JourneyInput): LegPlan {
     hasTransport,
     directFlight: outboundPlan?.directFlight ?? null,
     recommendReason: outboundPlan?.recommendReason ?? '',
+    returnPlan,
   };
 }
 
@@ -811,6 +1091,31 @@ export function assessLifecycle(
   if (issues.some((i) => i.code === 'travel-too-long')) {
     suggestions.push('远距离优先飞机：在途时间换回来的正好是可玩时间');
   }
+
+  // 工作日返程（赶周一 9:00 上班）：点名工作日占用，并给「不请假」压缩建议
+  if (plan.returnPlan === 'workday' && days.length > 0) {
+    const wdOf = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).getDay() : -1);
+    const weekdayCount = days.filter((d) => {
+      const w = wdOf(d.dateISO);
+      return w >= 1 && w <= 5;
+    }).length;
+    const startISO = days[0]?.dateISO ?? '';
+    const w0 = wdOf(startISO);
+    const toSunday = w0 >= 0 ? ((7 - w0) % 7) + 1 : days.length;
+    if (weekdayCount > 0 && toSunday < days.length) {
+      suggestions.push(
+        `工作日返程：本行程占用 ${weekdayCount} 个工作日；若不请假赶周一 9 点上班，建议压缩为 ${Math.min(
+          days.length,
+          toSunday
+        )} 天（${addDaysISO(startISO, Math.min(days.length, toSunday) - 1)} 周日返回），或改选「时间随意」方案`
+      );
+    }
+    const retWd = wdOf(plan.returnDate);
+    if (retWd === 1 && plan.returnArriveMin > 8 * 60 + 30) {
+      suggestions.push('返程落在周一：已按「09:00 前到家」倒排早班；若赶不上，请改选「时间随意」或提前一天返回');
+    }
+  }
+
   if (warned && suggestions.length === 0) {
     suggestions.push('行程时间账基本成立，出发前只需确认班次时刻');
   }

@@ -7,7 +7,8 @@
 //  · 交通时长单独存放在 transit 字段，不混进游览时段。
 import { describe, expect, it } from 'vitest';
 import { CITIES } from './cities';
-import { createTrip, placeView } from './tripData';
+import { placeView } from './tripData';
+import { fixtureTrip as createTrip } from '../lib/testPlan';
 import type { ItineraryItem } from '../lib/types';
 
 const RANGE = /^(\d{2}):(\d{2})–(\d{2}):(\d{2})$/;

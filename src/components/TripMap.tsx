@@ -13,7 +13,7 @@
 
 import { useMemo } from 'react';
 import type { Trip } from '../lib/types';
-import { placesInTrip, placesNotInTrip } from '../lib/tripMath';
+import { placesInTrip } from '../lib/tripMath';
 import { ChinaMap, type MapPinState, type MapPlace } from './ChinaMap';
 
 interface TripMapProps {
@@ -27,11 +27,8 @@ interface TripMapProps {
 
 export function TripMap({ trip, selectedDay, selectedItemId, onSelectItem, focusLabel }: TripMapProps) {
   const { places, states } = useMemo(() => {
-    const byId = new Map(
-      placesInTrip(trip)
-        .concat(placesNotInTrip(trip))
-        .map((p) => [p.id, p])
-    );
+    // 只画行程内的地点：地图是「当天地图」，不掺未排候选，更不跨城污染
+    const byId = new Map(placesInTrip(trip).map((p) => [p.id, p]));
     // 按行程块顺序去重：地图上的编号 = 实际到访顺序
     const order: string[] = [];
     const itemState = new Map<string, MapPinState>();

@@ -4,6 +4,7 @@
 // 全部为确定性纯函数，不含随机、不含网络、不含隐式推算。
 
 import { CITY_BY_ID, getCity, type CityId, type CityInfo } from '../data/cities';
+import { ALL_CITIES } from '../data/citiesAll';
 import { placeView, tripPlacesOfCity, ROAM_COMFORT_KM_PER_DAY, TRANSIT_RATE } from '../data/tripData';
 import { buildMood, type TripMood } from './mood';
 import type {
@@ -364,7 +365,8 @@ export function bboxOf(
     (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
   );
   if (valid.length === 0) {
-    return fallback ?? { minLat: 30.9, maxLat: 31.5, minLng: 121.2, maxLng: 121.8 };
+    // 中性兜底（华中附近）：绝不回退上海等具体城市，避免把无关城市画进图里
+    return fallback ?? { minLat: 29.5, maxLat: 32.5, minLng: 108.5, maxLng: 113.5 };
   }
   const lats = valid.map((p) => p.lat);
   const lngs = valid.map((p) => p.lng);
@@ -406,18 +408,79 @@ export function placesInTrip(trip: Trip): Place[] {
   return ids.map((id) => placeView(id)).filter(Boolean) as Place[];
 }
 
-export function placesNotInTrip(trip: Trip): Place[] {
-  const ids = new Set(trip.items.map((i) => i.placeId));
-  const cityId = (CITY_ID_BY_NAME[trip.destination] ?? 'shanghai') as CityId;
-  return tripPlacesOfCity(cityId).filter((p) => !ids.has(p.id));
-}
-
 export const CITY_ID_BY_NAME: Record<string, CityId> = Object.fromEntries(
   Object.values(CITY_BY_ID).map((c) => [c.name, c.id])
 );
 
-export function cityOfTrip(trip: Trip): CityInfo {
-  return getCity(CITY_ID_BY_NAME[trip.destination] ?? 'shanghai')!;
+/** 目的地字符串 → 城市 id 序列（按「→ · 、 ，」拆词后查名字表；查不到不猜测） */
+function cityIdsFromDestination(destination: string): string[] {
+  const out: string[] = [];
+  for (const part of (destination ?? '').split(/→|·|、|，|,|\//)) {
+    const name = part.trim();
+    if (!name) continue;
+    const hit = CITY_ID_BY_NAME[name] ?? ALL_CITIES.find((c) => c.name === name)?.key;
+    if (hit && !out.includes(hit)) out.push(hit);
+  }
+  return out;
+}
+
+/**
+ * 行程实际涉及的城市（城市归属校验的唯一入口）：
+ * 行程块地点的归属城市 → 目的地名解析。绝不回退任何默认城市。
+ */
+export function tripCityIds(trip: Trip): string[] {
+  const out: string[] = [];
+  const push = (id: string | undefined) => {
+    if (id && !out.includes(id)) out.push(id);
+  };
+  for (const it of trip.items) push(placeView(it.placeId)?.cityId);
+  for (const id of cityIdsFromDestination(trip.destination)) push(id);
+  return out;
+}
+
+/**
+ * 某一天实际所在城市：该天地点的归属城市（多数优先）→ 相邻天推断 → 全程首个城市。
+ * 匹配失败返回 null，由调用方给空状态，绝不填充无关城市。
+ */
+export function dayCityId(trip: Trip, dayIndex: number): string | null {
+  const votes = new Map<string, number>();
+  for (const it of dayItems(trip.items, dayIndex)) {
+    const cid = placeView(it.placeId)?.cityId;
+    if (cid) votes.set(cid, (votes.get(cid) ?? 0) + 1);
+  }
+  if (votes.size > 0) {
+    return [...votes.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  }
+  // 转场日没有地点：向前后天找最近有归属的一天
+  for (let d = dayIndex - 1; d >= 0; d--) {
+    for (const it of dayItems(trip.items, d)) {
+      const cid = placeView(it.placeId)?.cityId;
+      if (cid) return cid;
+    }
+  }
+  for (let d = dayIndex + 1; d < trip.days.length; d++) {
+    for (const it of dayItems(trip.items, d)) {
+      const cid = placeView(it.placeId)?.cityId;
+      if (cid) return cid;
+    }
+  }
+  return tripCityIds(trip)[0] ?? null;
+}
+
+/** 行程里还没排上的地点：只在指定城市（或行程涉及城市）内找，绝不跨城污染 */
+export function placesNotInTrip(trip: Trip, cityId?: string): Place[] {
+  const ids = new Set(trip.items.map((i) => i.placeId));
+  const pools = cityId ? [cityId] : tripCityIds(trip);
+  return pools
+    .flatMap((cid) => tripPlacesOfCity(cid))
+    .filter((p) => !ids.has(p.id));
+}
+
+/** 行程主城市：地点归属 → 目的地解析 → null（调用方给空状态，不回退上海） */
+export function cityOfTrip(trip: Trip): CityInfo | null {
+  const ids = tripCityIds(trip);
+  if (ids.length > 0) return getCity(ids[0]) ?? null;
+  return null;
 }
 
 // ── 自然语言输入的确定性映射 ─────────────────────────────────
@@ -455,7 +518,8 @@ export interface PromptSummary {
   companions: string;
   travelers: number;
   destination: string;
-  cityId: CityId;
+  /** 全量城市库 key（精选 13 城为 pinyin id） */
+  cityId: string;
   mood: TripMood;
   /** 从输入里识别的天数（未写明则为 null，由调用方决定默认值） */
   days: number | null;
@@ -520,18 +584,24 @@ function cityAliases(city: CityInfo): string[] {
  * 把一句旅行愿望映射为标题、偏好与文艺主题。
  * 城市联动：优先从输入中识别城市；识别不到时用传入的默认城市。
  */
-export function summarizePrompt(raw: string, defaultCityId: CityId, month?: number, age?: number): PromptSummary {
+export function summarizePrompt(raw: string, defaultCityId: string, month?: number, age?: number): PromptSummary {
   const input = (raw ?? '').trim();
   const lower = input.toLowerCase();
 
-  // 城市识别（中文名 / 英文名 / 去掉撇号与空格的英文名）
-  let cityId: CityId = defaultCityId;
+  // 城市识别（中文名 / 英文名 / 去掉撇号与空格的英文名）；精选库没命中再扫全量城市名
+  let cityId: string = defaultCityId;
   if (input) {
     const hit = Object.values(CITY_BY_ID).find((c) => {
       const [zh, en, flat] = cityAliases(c);
       return input.includes(zh) || lower.includes(en.toLowerCase()) || lower.includes(flat);
     });
     if (hit) cityId = hit.id;
+    else {
+      const spot = [...ALL_CITIES]
+        .sort((a, b) => b.name.length - a.name.length)
+        .find((c) => input.includes(c.name));
+      if (spot) cityId = spot.key;
+    }
   }
   const city = getCity(cityId)!;
 

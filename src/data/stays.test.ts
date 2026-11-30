@@ -18,9 +18,8 @@ import {
   type StayTag,
   type StayTier,
 } from './stays';
-import type { CityId } from './cities';
 
-const STAY_CITIES: CityId[] = ['dali', 'tengchong', 'lijiang'];
+const STAY_CITIES: string[] = ['dali', 'tengchong', 'lijiang'];
 const TIERS: StayTier[] = ['国际连锁', '国内连锁', '度假奢华', '精品民宿'];
 const TAGS: StayTag[] = [
   '独行', '情侣', '亲子', '带父母', '摄影', '温泉', '海景', '古城步行', '性价比', '度假', '秘境',

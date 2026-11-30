@@ -18,6 +18,19 @@ export interface CityRates {
   transferNote?: string;
 }
 
+/** 全量城市兜底费率：非精选城市用全国舒适档中位参考（真实区间口径，不编造城市特定数字） */
+const DEFAULT_CITY_RATES: CityRates = {
+  stayPerNight: [200, 450],
+  mealPerDay: [60, 150],
+  hasAirport: true,
+  hasDirectRail: true,
+};
+
+/** 按城市 key 取费率；全量城市库里没有专属费率的走全国参考区间 */
+export function getCityRates(cityId: string): CityRates {
+  return (CITY_RATES as Record<string, CityRates | undefined>)[cityId] ?? DEFAULT_CITY_RATES;
+}
+
 export const CITY_RATES: Record<CityId, CityRates> = {
   shanghai: { stayPerNight: [280, 620], mealPerDay: [80, 190], hasAirport: true, hasDirectRail: true },
   beijing: { stayPerNight: [270, 600], mealPerDay: [70, 170], hasAirport: true, hasDirectRail: true },

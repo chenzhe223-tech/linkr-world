@@ -9,7 +9,6 @@
 // 数据口径见 stays.ts 顶部注释：名录来自携程 hotel-suggest，官方名称与钻级逐家
 // 抓自携程详情页；本模块不提供报价（房态与价格随日期波动），不做二次加工。
 import { useMemo, useState } from 'react';
-import type { CityId } from '../data/cities';
 import {
   STAY_SOURCE,
   STAYS,
@@ -75,7 +74,7 @@ function StayCard({ match, rank }: { match: ReturnType<typeof matchStays>[number
   );
 }
 
-export function StaySection({ cityId, trip }: { cityId: CityId; trip: { companions?: string; preference?: string; travelers?: number } }) {
+export function StaySection({ cityId, trip }: { cityId: string; trip: { companions?: string; preference?: string; travelers?: number } }) {
   const [brand, setBrand] = useState<string>('全部');
   const [tier, setTier] = useState<StayTier | '全部'>('全部');
   const [personal, setPersonal] = useState(true);
@@ -192,7 +191,7 @@ export function StaySection({ cityId, trip }: { cityId: CityId; trip: { companio
 }
 
 /** 供测试引用的纯函数：某城榜单长度 */
-export function stayCountOf(cityId: CityId): number {
+export function stayCountOf(cityId: string): number {
   return staysOfCity(cityId).length;
 }
 

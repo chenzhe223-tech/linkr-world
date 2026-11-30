@@ -18,11 +18,23 @@ import { ItemEditor, draftFromItem, emptyDraft, type EditorDraft } from './compo
 import { MemoryComposer } from './components/MemoryComposer';
 import { MobileTabBar, type MobileTab } from './components/MobileTabBar';
 import { EXAMPLE_PROMPT } from './components/TripPrompt';
-import { createTrip, placeView, MAX_TRIP_DAYS } from './data/tripData';
+import { aiPlanToTrip, emptyTrip, placeView } from './data/tripData';
 import { CITY_BY_ID, CITIES, getCity, monthOfISO, type CityId } from './data/cities';
 import { buildMood } from './lib/mood';
+import { parseLegsFromText } from './lib/skeleton';
+import type { SkeletonLeg } from './lib/types';
+import {
+  requestAiPlans,
+  detectRouteFromText,
+  AI_TIERS,
+  type AiPlan,
+  type AiPlanTier,
+} from './lib/aiPlan';
+import { AiPlanPanel } from './components/AiPlanPanel';
+import { RoadbookDrawer } from './components/RoadbookDrawer';
 import {
   budgetSummary,
+  dayCityId,
   dayItems,
   fiveRProgress,
   formatCNY,
@@ -30,15 +42,16 @@ import {
   fullBudget,
   parseDateFromInput,
   parseDaysFromInput,
+  parseStartMinutes,
   parseTierFromInput,
   summarizePrompt,
   type PromptSummary,
 } from './lib/tripMath';
 import { planIntercity } from './lib/transport';
 import { buildLifecycle, humanDuration } from './lib/journey';
-import { CITY_RATES } from './data/cityRates';
+import { getCityRates } from './data/cityRates';
 import { checkDateConsistency, type DateIssue } from './lib/consistency';
-import type { ItineraryItem, MemoryEntry, Trip } from './lib/types';
+import type { ItineraryItem, MemoryEntry, ReturnPlan, Trip } from './lib/types';
 
 /** 关闭动效偏好时，缩短模拟生成的等待 */
 function preferReducedMotion(): boolean {
@@ -46,21 +59,39 @@ function preferReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/** 紧凑日期：「11 月 21 日 周六」→「11.21 周六」——meta 行保持几何整齐不折出半个词 */
+function compactDayLabel(label: string | undefined): string {
+  return (label ?? '').replace(/(\d+)\s*月\s*(\d+)\s*日/, '$1.$2');
+}
+
 export default function App() {
-  const [cityId, setCityId] = useState<CityId>('shanghai');
+  const [cityId, setCityId] = useState<string>('shanghai');
   const city = getCity(cityId) ?? CITY_BY_ID.shanghai;
 
   // 出发地 / 出发日期（用户显式输入，驱动逐日行程）
   const [origin, setOrigin] = useState('');
   const [startDate, setStartDate] = useState('');
+  /** 出发时段（去程班次按此排）：auto = 推荐 */
+  const [departSlot, setDepartSlot] = useState<'auto' | 'morning' | 'afternoon' | 'evening'>('auto');
+  /** 抵达首站城市的预计时间（"HH:MM"，可空） */
+  const [arriveTime, setArriveTime] = useState('');
+  /** 离开末站城市的预计时间（"HH:MM"，可空） */
+  const [leaveTime, setLeaveTime] = useState('');
+  /** 返程方案：workday = 赶周一 9 点上班；flexible = 时间随意 */
+  const [returnPlan, setReturnPlan] = useState<ReturnPlan>('workday');
   /** 年龄（选填）：亲子 / 长辈出行时节奏自动放慢 */
   const [age, setAge] = useState('');
+  /** 行程骨架：多段交通（意向 + 真实班次）。有锁定班次时，交通时刻一律取班次 */
+  const [legs, setLegs] = useState<SkeletonLeg[]>([]);
+  /** 用户是否手动动过骨架（动过就不再自动覆盖） */
+  const legsTouched = useRef(false);
   const ageNum = useMemo(() => {
     const n = Number(age);
     return age.trim() !== '' && Number.isFinite(n) && n >= 1 && n <= 99 ? n : undefined;
   }, [age]);
 
-  const base = useMemo(() => createTrip(cityId), [cityId]);
+  const base = useMemo(() => emptyTrip(cityId), [cityId]);
+
 
   /** 首屏：世界地图游戏入口（默认）→ 传统表单（landing）→ 工作台（workbench） */
   const [view, setView] = useState<'worldmap' | 'landing' | 'workbench'>('worldmap');
@@ -68,14 +99,74 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState<MobileTab>('plan');
   const [prompt, setPrompt] = useState('');
   const [chips, setChips] = useState<string[]>([]);
+
+  /** 愿望文字里出现多段交通时，自动拆成行程骨架（用户手动编辑过就不再覆盖） */
+  const reparseLegs = useCallback(() => {
+    const parsed = parseLegsFromText(prompt, {
+      startDate,
+      origin,
+      now: new Date().toISOString().slice(0, 10),
+    });
+    legsTouched.current = false;
+    setLegs(parsed);
+    return parsed;
+  }, [prompt, startDate, origin]);
+
+  useEffect(() => {
+    if (legsTouched.current) return;
+    const parsed = parseLegsFromText(prompt, {
+      startDate,
+      origin,
+      now: new Date().toISOString().slice(0, 10),
+    });
+    // 只在「识别结果变化」时更新，避免每次输入都抖动
+    setLegs((prev) => {
+      const same =
+        prev.length === parsed.length &&
+        prev.every(
+          (l, i) =>
+            l.from === parsed[i]?.from &&
+            l.to === parsed[i]?.to &&
+            l.dateISO === parsed[i]?.dateISO &&
+            l.intentSlot === parsed[i]?.intentSlot
+        );
+      if (same) return prev;
+      // 已锁定班次的段尽量保留
+      return parsed.map((p2) => {
+        const old = prev.find(
+          (o) => o.from === p2.from && o.to === p2.to && o.dateISO === p2.dateISO
+        );
+        return old && old.service ? { ...p2, service: old.service } : p2;
+      });
+    });
+  }, [prompt, startDate, origin]);
+
+  const handleLegsChange = useCallback((next: SkeletonLeg[]) => {
+    legsTouched.current = true;
+    setLegs(next);
+  }, []);
   const [generating, setGenerating] = useState(false);
   const [genStep, setGenStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** 口径一致性：愿望与日期/天数矛盾时的提示卡（用户可一键修正或否决） */
   const [dateIssue, setDateIssue] = useState<DateIssue | null>(null);
   const [dateIssueDismissed, setDateIssueDismissed] = useState(false);
+  /** 多城路线（有序）：跳一跳多选 / 文字识别暂存，finalize 时交给生成器 */
+  const [routeIds, setRouteIds] = useState<string[] | null>(null);
   /** 行程脚注（如周末口径的往返闭环说明），写进 Trip 随概况展示 */
   const [tripNote, setTripNote] = useState<string | null>(null);
+
+  // ── AI 全量行程建议（真实 DeepSeek 模型，每次三档） ─────────
+  const [aiPlans, setAiPlans] = useState<Record<AiPlanTier, AiPlan | null>>({
+    value: null,
+    comfort: null,
+    relax: null,
+  });
+  const [aiErrors, setAiErrors] = useState<Partial<Record<AiPlanTier, string>>>({});
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  /** 用户点了「AI 全量规划」：进工作台后自动跑一次 */
+  const [aiPending, setAiPending] = useState(false);
 
   const [trip, setTrip] = useState<Trip>(base);
   const [summary, setSummary] = useState<PromptSummary>(() =>
@@ -85,10 +176,19 @@ export default function App() {
   const [selectedDay, setSelectedDay] = useState(0);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
+  // 3D 纸雕路书（Paper Roadbook 3D）抽屉 + ?view=3d 深链
+  const [roadbookOpen, setRoadbookOpen] = useState(false);
+  const [view3dPending] = useState(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === '3d',
+  );
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
   const [editor, setEditor] = useState<{ mode: 'add' | 'edit'; draft: EditorDraft } | null>(null);
   const [composer, setComposer] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // 非必要信息自动折叠（2026-11-19）：工作台「行程详情」默认收起，点开才看可玩/往返/同行明细
+  const [metaOpen, setMetaOpen] = useState(false);
+  // P0-3：时间账本明细默认收起（结论句在概况栏常驻）
+  const [closureOpen, setClosureOpen] = useState(false);
   const [pendingScroll, setPendingScroll] = useState<'memory' | null>(null);
 
   const memoryRef = useRef<HTMLDivElement>(null);
@@ -97,6 +197,21 @@ export default function App() {
 
   const budget = useMemo(() => budgetSummary(trip), [trip]);
   const fiveR = useMemo(() => fiveRProgress(trip, memories), [trip, memories]);
+
+  // P0-6 旅行中速览：下一站（按选中块往后找；没选中就取当天往后第一个）
+  const ontrip = useMemo(() => {
+    const seq = [...trip.items].sort((a, b) =>
+      a.dayIndex !== b.dayIndex
+        ? a.dayIndex - b.dayIndex
+        : (parseStartMinutes(a.time) ?? Number.POSITIVE_INFINITY) -
+          (parseStartMinutes(b.time) ?? Number.POSITIVE_INFINITY)
+    );
+    const idx = selectedItemId ? seq.findIndex((i) => i.id === selectedItemId) : -1;
+    const next =
+      idx >= 0 ? seq[idx + 1] ?? null : seq.find((i) => i.dayIndex >= selectedDay) ?? null;
+    if (!next) return null;
+    return { item: next, place: placeView(next.placeId) };
+  }, [trip, selectedItemId, selectedDay]);
 
   // 手工录入的实价：按行 id（方向|区间|日期|方式）留存；日期或方式变了 id 就变了，
   // 那一行自然回到「估算 / 待确认」，不会拿旧价格冒充新行程的实价。
@@ -161,9 +276,9 @@ export default function App() {
           name: city.name,
           lat: city.lat,
           lng: city.lng,
-          hasAirport: CITY_RATES[cityId].hasAirport,
-          hasDirectRail: CITY_RATES[cityId].hasDirectRail,
-          transferNote: CITY_RATES[cityId].transferNote,
+          hasAirport: getCityRates(cityId).hasAirport,
+          hasDirectRail: getCityRates(cityId).hasDirectRail,
+          transferNote: getCityRates(cityId).transferNote,
         },
         trip.startDate
       ),
@@ -186,7 +301,7 @@ export default function App() {
           : null;
     return fullBudget(
       trip,
-      CITY_RATES[cityId],
+      getCityRates(cityId),
       ledgerBased,
       parseTierFromInput(`${trip.preference} ${prompt}`)
     );
@@ -208,10 +323,10 @@ export default function App() {
   const daysHint = useMemo(() => parseDaysFromInput(prompt), [prompt]);
   const dateHint = useMemo(() => parseDateFromInput(prompt), [prompt]);
 
-  // 切换城市：重置为该城市的确定性骨架
+  // 切换城市：重置为该城市的空行程占位（内容只来自 AI 建议成稿）
   const handleSelectCity = useCallback((next: CityId) => {
     setCityId(next);
-    const fresh = createTrip(next);
+    const fresh = emptyTrip(next);
     setTrip(fresh);
     setSummary(summarizePrompt('', next, monthOfISO(startDate), ageNum));
     setSelectedDay(0);
@@ -220,39 +335,74 @@ export default function App() {
     setError(null);
   }, []);
 
-  /** 用输入里的天数 / 日期 / 关键词重排行程（输入几天就排几天）；age 供节奏个性化 */
-  const replanTrip = useCallback(
-    (s: PromptSummary, days: number | null, dateISO: string, tripAge?: number, note?: string | null) => {
-      // 城市以解析结果为准：愿望文字里写的城市（如只填"腾冲"没点城市 chip）
-      // 必须同步到 state，否则标题是腾冲、行程块/预算/住宿却还是旧城市（2026-10-10 实测）
-      if (s.cityId !== cityId) setCityId(s.cityId);
-      const fresh = createTrip(s.cityId, {
-        days: days ?? undefined,
-        startDate: dateISO || undefined,
-        keywords: s.preference,
-        age: tripAge,
-        // 出发地必须一起传进生成器：闭环引擎（去程 / 返程 / 逐日可玩时间）靠它算，
-        // 只写进 Trip.origin 而不进 journey，就会出现"概况显示杭州、闭环说未填出发地"
-        origin,
-      });
-      setTrip({
-        ...fresh,
-        title: s.title,
-        preference: s.preference,
-        note: note ?? undefined,
-        companions: s.companions,
-        travelers: s.travelers,
-        origin,
-      });
-    },
-    [cityId, origin]
-  );
-
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
+
+  /**
+   * AI 全量建议 → 逐日行程与行程图成稿（分析 → 组织 → 成稿）。
+   * 2026-11-30 起这是唯一的生成路径：内容全部来自 AI 建议，不再走规则骨架。
+   */
+  const draftFromAiPlan = useCallback(
+    (plan: AiPlan, tier: AiPlanTier) => {
+      const text = prompt.trim() || chips.join(' ');
+      const route = routeIds && routeIds.length > 0 ? routeIds : detectRouteFromText(text);
+      const fresh = aiPlanToTrip(plan, {
+        origin,
+        startDate: startDate || parseDateFromInput(text) || undefined,
+        departSlot,
+        arriveTime: arriveTime || undefined,
+        leaveTime: leaveTime || undefined,
+        returnPlan,
+        keywords: text,
+        route: route.length > 0 ? route : undefined,
+        legs,
+      });
+      // 城市状态跟成稿首城走（多城时标题/地图/住宿口径才对得上）
+      const firstCityKey = fresh.journey?.route?.[0];
+      if (firstCityKey && firstCityKey !== cityId) setCityId(firstCityKey as CityId);
+      const s = summarizePrompt(
+        text,
+        (firstCityKey ?? cityId) as CityId,
+        monthOfISO(fresh.startDate || startDate),
+        ageNum
+      );
+      setSummary(s);
+      setTrip({
+        ...fresh,
+        note: tripNote ?? fresh.note,
+        companions: s.companions,
+        travelers: s.travelers,
+        origin,
+      });
+      setRouteIds(fresh.journey && fresh.journey.route.length > 0 ? fresh.journey.route : null);
+      setSelectedDay(0);
+      const first = dayItems(fresh.items, 0)[0];
+      setSelectedItemId(first ? first.id : null);
+      const tierLabel = AI_TIERS.find((t) => t.id === tier)?.label ?? 'AI 建议';
+      showToast(
+        `已按 AI 全量建议成稿（${tierLabel}）：${fresh.days.length} 天 · ${fresh.items.length} 个行程块。`
+      );
+    },
+    [
+      prompt,
+      chips,
+      routeIds,
+      origin,
+      startDate,
+      departSlot,
+      arriveTime,
+      leaveTime,
+      returnPlan,
+      ageNum,
+      cityId,
+      tripNote,
+      showToast,
+      legs,
+    ]
+  );
 
   useEffect(
     () => () => {
@@ -260,6 +410,12 @@ export default function App() {
     },
     []
   );
+
+  // ── ?view=3d 深链：进工作台后自动打开 3D 纸雕路书（只开一次）──
+  useEffect(() => {
+    if (!view3dPending || view !== 'workbench') return;
+    setRoadbookOpen(true);
+  }, [view3dPending, view]);
 
   // ── 模拟生成：确定性步骤序列，最后一个 tick 完成收尾 ──────────
   useEffect(() => {
@@ -331,6 +487,7 @@ export default function App() {
     });
   }, []);
 
+  /** 生成入口：唯一的生成路径 = AI 全量建议成稿（规则生成已于 2026-11-30 取消） */
   const handleGenerate = useCallback(() => {
     const text = prompt.trim() || chips.join(' ');
     if (text.length === 0) {
@@ -354,6 +511,7 @@ export default function App() {
     setDateIssue(null);
     setGenStep(0);
     setGenerating(true);
+    setAiPending(true);
   }, [prompt, chips, startDate, dateIssueDismissed]);
 
   /** 一键按建议口径修正（改日期/天数 + 行程脚注），然后正常生成 */
@@ -365,6 +523,7 @@ export default function App() {
     setDateIssueDismissed(true);
     setGenStep(0);
     setGenerating(true);
+    setAiPending(true);
   }, [dateIssue]);
 
   /** 保持当前口径继续生成（用户否决了建议） */
@@ -374,37 +533,86 @@ export default function App() {
     setTripNote(null);
     setGenStep(0);
     setGenerating(true);
+    setAiPending(true);
   }, []);
 
-  const finalizeGenerate = useCallback(
-    (text: string) => {
-      // 穿搭 / 气温口径跟着出发月份走：显式日期优先，其次识别文字里的日期
-      const s = summarizePrompt(text, cityId, monthOfISO(startDate || parseDateFromInput(text)), ageNum);
-      setSummary(s);
-      // 天数：输入写了几天就排几天；出发日期：优先取显式日期字段，其次识别文字里的日期
-      const days = s.days;
-      replanTrip(s, days, startDate || s.startDate || '', ageNum, tripNote);
-      setSelectedDay(0);
-      showToast(
-        days !== null && days > MAX_TRIP_DAYS
-          ? `本城精选路线为 ${MAX_TRIP_DAYS} 天，已按 ${MAX_TRIP_DAYS} 天排布，可逐块增删。`
-          : `已按 ${s.days ?? trip.days.length} 天生成行程草稿：可以切换日期、编辑或添加体验块。`
-      );
-    },
-    [cityId, startDate, replanTrip, showToast, ageNum, tripNote]
-  );
-
-  // 步骤走完的那一刻，把旅行愿望里的偏好写入状态
-  const appliedRef = useRef(false);
-  useEffect(() => {
-    if (!generating || genStep < 5) {
-      appliedRef.current = false;
-      return;
+  /**
+   * AI 全量建议：详细输入（出发时段 / 到离预计时间 / 返程方案）→ 真实 DeepSeek 三档。
+   * 任一档成功即按「舒适版 → 性价比 → 轻松畅游」顺延成稿 —— 逐日行程与行程图
+   * 只从 AI 建议分析、组织、成稿，不再走任何规则生成。
+   */
+  const runAiPlan = useCallback(async () => {
+    setAiLoading(true);
+    setAiError(null);
+    setAiErrors({});
+    try {
+      const wishText = prompt.trim() || chips.join(' ');
+      // 路线来源优先级：显式多城路线 > 愿望文字点名的城市（不点 chip 也能切换）> 当前城市 chip
+      const textRoute = detectRouteFromText(wishText);
+      const cityRoute =
+        routeIds && routeIds.length > 0 ? routeIds : textRoute.length > 0 ? textRoute : [cityId];
+      const { plans, errors } = await requestAiPlans({
+        wish: wishText,
+        cities: cityRoute.map((id) => getCity(id)?.name ?? ''),
+        days: parseDaysFromInput(prompt) ?? trip.days.length,
+        origin: trip.origin || origin,
+        startDate: trip.startDate || startDate,
+        departSlot,
+        arriveTime: arriveTime || undefined,
+        leaveTime: leaveTime || undefined,
+        returnPlan,
+        companions: trip.companions,
+        styles: chips,
+        age: ageNum,
+        legs,
+      });
+      setAiPlans(plans);
+      setAiErrors(errors);
+      const order: AiPlanTier[] = ['comfort', 'value', 'relax'];
+      const pickedTier = order.find((t) => plans[t]) ?? null;
+      const picked = pickedTier ? plans[pickedTier] : null;
+      if (picked && pickedTier) {
+        draftFromAiPlan(picked, pickedTier);
+      } else {
+        setAiError('三档都没生成成功，请重试。');
+      }
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : 'AI 规划失败，请重试。');
+    } finally {
+      setAiLoading(false);
     }
-    if (appliedRef.current) return;
-    appliedRef.current = true;
-    finalizeGenerate(prompt.trim() || chips.join(' '));
-  }, [generating, genStep, prompt, chips, finalizeGenerate]);
+  }, [
+    prompt,
+    chips,
+    routeIds,
+    cityId,
+    trip,
+    origin,
+    startDate,
+    departSlot,
+    arriveTime,
+    leaveTime,
+    returnPlan,
+    ageNum,
+    draftFromAiPlan,
+    legs,
+  ]);
+
+  // 生成动效走完 → 进工作台 → 自动跑 AI 成稿（同一请求不重复触发）
+  useEffect(() => {
+    if (view === 'workbench' && aiPending && !aiLoading) {
+      setAiPending(false);
+      void runAiPlan();
+    }
+  }, [view, aiPending, aiLoading, runAiPlan]);
+
+  /** 「按本档成稿」：把当前档 AI 建议装订成逐日行程与行程图 */
+  const adoptAiPlan = useCallback(
+    (plan: AiPlan, tier: AiPlanTier) => {
+      draftFromAiPlan(plan, tier);
+    },
+    [draftFromAiPlan]
+  );
 
   const toggleChip = (key: string) => {
     setChips((prev) => (prev.includes(key) ? prev.filter((c) => c !== key) : [...prev, key]));
@@ -431,9 +639,7 @@ export default function App() {
     setSelectedItemId(item.id);
     setEditor(null);
     showToast(
-      editor?.mode === 'add'
-        ? '已加入行程块：当日预算与漫游里程已重算。'
-        : '修改已保存：日程、预算与地图已同步更新。'
+      editor?.mode === 'add' ? '已加入行程块，预算与里程已重算。' : '修改已保存，日程已同步。'
     );
   };
 
@@ -441,15 +647,12 @@ export default function App() {
     const item = trip.items.find((i) => i.id === id);
     setTrip((prev) => ({ ...prev, items: prev.items.filter((i) => i.id !== id) }));
     if (selectedItemId === id) setSelectedItemId(null);
-    showToast(
-      item
-        ? `已删除「${placeView(item.placeId)?.name ?? item.placeId}」：总预算已重算为删除后的金额。`
-        : '已删除该行程块。'
-    );
+    showToast(item ? `已删除「${placeView(item.placeId)?.name ?? item.placeId}」。` : '已删除该行程块。');
   };
 
   const openAdd = (dayIndex: number) =>
-    setEditor({ mode: 'add', draft: emptyDraft(cityId, dayIndex) });
+    // 城市归属校验：新增体验按「当天实际所在城市」给候选，不拿全程首城污染别的天
+    setEditor({ mode: 'add', draft: emptyDraft(dayCityId(trip, dayIndex) ?? cityId, dayIndex) });
   const openEdit = (item: ItineraryItem) =>
     setEditor({ mode: 'edit', draft: draftFromItem(item) });
 
@@ -460,7 +663,7 @@ export default function App() {
     setView('workbench');
   };
 
-  /** 游戏化入口完成 → 组装愿望、过一致性检查，然后走同一套生成引擎 */
+  /** 游戏化入口完成 → 组装愿望、过一致性检查，然后走 AI 成稿链路 */
   const startFromJourney = useCallback(
     (draft: JourneyDraft) => {
       const text = composeWish(draft);
@@ -468,7 +671,17 @@ export default function App() {
       setChips(draft.styles);
       setOrigin(draft.origin);
       setStartDate(draft.startDate || '');
-      if (draft.cityId) setCityId(draft.cityId);
+      setDepartSlot(draft.departSlot ?? 'auto');
+      setArriveTime(draft.arriveTime ?? '');
+      setLeaveTime(draft.leaveTime ?? '');
+      setReturnPlan(draft.returnPlan ?? 'workday');
+      // 多城路线（点击顺序 = 路线顺序）：交给成稿器串成连线行程
+      if (draft.cityIds.length > 0) {
+        setCityId(draft.cityIds[0]);
+        setRouteIds(draft.cityIds);
+      } else {
+        setRouteIds(null);
+      }
       setError(null);
       const issues = checkDateConsistency({
         text,
@@ -483,6 +696,7 @@ export default function App() {
       setDateIssue(null);
       setGenStep(0);
       setGenerating(true);
+      setAiPending(true);
     },
     []
   );
@@ -537,6 +751,14 @@ export default function App() {
             setDateIssue(null);
             setDateIssueDismissed(false);
           }}
+          departSlot={departSlot}
+          onDepartSlotChange={setDepartSlot}
+          arriveTime={arriveTime}
+          onArriveTimeChange={setArriveTime}
+          leaveTime={leaveTime}
+          onLeaveTimeChange={setLeaveTime}
+          returnPlan={returnPlan}
+          onReturnPlanChange={setReturnPlan}
           dateIssue={dateIssue}
           onApplyDateFix={applyDateFix}
           onIgnoreDateFix={ignoreDateFix}
@@ -544,6 +766,10 @@ export default function App() {
           onAgeChange={setAge}
           daysHint={daysHint}
           dateHint={dateHint}
+          legs={legs}
+          onLegsChange={handleLegsChange}
+          onReparseLegs={reparseLegs}
+          skeletonDetected={legs.length >= 2}
         />
       ) : (
         <>
@@ -567,21 +793,40 @@ export default function App() {
               <div className="titles">
                 <div style={{ minWidth: 0 }}>
                   <p className="eyebrow">行程工作台 · Workbench</p>
-                  <h1 className="trip-title">{summary.title}</h1>
+                  {/* 标题以生成结果 trip.title 为准：多城连线时是「大理 → 丽江 · 3 天连线」，
+                      summary.title 只是单城愿望摘要，2026-11-19 E2E 实测两者脱节会把多城标题盖没 */}
+                  <h1 className="trip-title">{trip.title || summary.title}</h1>
+                  {/* 核心口径常驻：路线 + 日期 + 天数（E2E 依赖 .trip-meta 内含「2 天/10.20/杭州 → 上海」） */}
                   <p className="trip-meta">
                     <span>
                       {trip.origin ? `${trip.origin} → ` : ''}
-                      {trip.destination} · {trip.days[0]?.date} – {trip.days[trip.days.length - 1]?.date} · {trip.days.length} 天
+                      {trip.destination}
                     </span>
-                    {lifecycle ? (
-                      <span data-testid="bar-play">
-                        实际可玩 <b>{humanDuration(lifecycle.playMinutes)}</b>
-                        {lifecycle.mode === 'round-trip' ? ` · 往返交通 ${humanDuration(lifecycle.travelMinutes)}` : ''}
-                      </span>
-                    ) : null}
-                    <span>同行：{trip.companions}（{trip.travelers} 人）</span>
-                    <span>行程块 {trip.items.length} 个</span>
+                    <span>
+                      {compactDayLabel(trip.days[0]?.date)} –{' '}
+                      {compactDayLabel(trip.days[trip.days.length - 1]?.date)} · {trip.days.length} 天
+                    </span>
                   </p>
+                  {/* 非必要明细自动折叠（2026-11-19）：可玩时长 / 往返 / 同行 / 行程块，点开再看 */}
+                  <details
+                    className="trip-details"
+                    open={metaOpen}
+                    onToggle={(e) => setMetaOpen(e.currentTarget.open)}
+                  >
+                    <summary className="trip-details-sum">行程详情</summary>
+                    <p className="trip-meta-sub">
+                      {lifecycle ? (
+                        <span data-testid="bar-play">
+                          实际可玩 <b>{humanDuration(lifecycle.playMinutes)}</b>
+                        </span>
+                      ) : null}
+                      {lifecycle && lifecycle.mode === 'round-trip' ? (
+                        <span>往返交通 {humanDuration(lifecycle.travelMinutes)}</span>
+                      ) : null}
+                      <span>同行：{trip.companions}（{trip.travelers} 人）</span>
+                      <span>行程块 {trip.items.length} 个</span>
+                    </p>
+                  </details>
                 </div>
                 <div style={{ display: 'flex', gap: 28, alignItems: 'flex-end' }}>
                   <span className="mini-chips" style={{ marginTop: 0, gap: 22 }}>
@@ -597,6 +842,15 @@ export default function App() {
                       {trip.destination}城市漫游
                     </span>
                   </span>
+                  <button
+                    type="button"
+                    className="roadbook-open-btn"
+                    data-testid="open-3d-roadbook"
+                    title="生成 3D 纸雕路书（微缩景观 · 每日轨迹 · 记忆相册）"
+                    onClick={() => setRoadbookOpen(true)}
+                  >
+                    ✦ 3D 路书
+                  </button>
                 </div>
               </div>
             </div>
@@ -605,6 +859,21 @@ export default function App() {
           <TravelMood city={city} mood={summary.mood} month={monthOfISO(trip.startDate)} />
 
           <div className="workbench-grid">
+            {/* AI 全量行程建议（真实 DeepSeek）：每次三档 —— 性价比 / 舒适 / 轻松畅游 */}
+            <div
+              className={`wb-ai-slot${mobileTab === 'plan' ? ' is-mtab-active' : ''}`}
+              data-mtab="plan"
+            >
+              <AiPlanPanel
+                plans={aiPlans}
+                errors={aiErrors}
+                loading={aiLoading}
+                error={aiError}
+                returnPlan={returnPlan}
+                onRun={runAiPlan}
+                onAdoptPlan={adoptAiPlan}
+              />
+            </div>
             <aside
               className={`wb-col left${mobileTab === 'overview' ? ' is-mtab-active' : ''}`}
               data-mtab="overview"
@@ -620,7 +889,7 @@ export default function App() {
                 budget={budget}
                 allIn={allIn}
                 intercity={intercity}
-                cityRates={CITY_RATES[cityId]}
+                cityRates={getCityRates(cityId)}
                 selectedDay={selectedDay}
                 onSelectDay={(d) => {
                   setSelectedDay(d);
@@ -630,7 +899,18 @@ export default function App() {
               {lifecycle ? <JourneyClosure lifecycle={lifecycle} variant="summary" /> : null}
             </aside>
             {posterOpen ? (
-              <TripPoster trip={trip} city={city} onClose={() => setPosterOpen(false)} />
+              <TripPoster
+                trip={trip}
+                city={city}
+                onClose={() => setPosterOpen(false)}
+                onOpen3D={() => {
+                  setPosterOpen(false);
+                  setRoadbookOpen(true);
+                }}
+              />
+            ) : null}
+            {roadbookOpen ? (
+              <RoadbookDrawer trip={trip} open={roadbookOpen} onClose={() => setRoadbookOpen(false)} />
             ) : null}
 
             <main
@@ -673,6 +953,31 @@ export default function App() {
                   ✦ 生成行程图
                 </button>
               </div>
+              {/* P0-6 旅行中简洁查看：下一站 / 时间 / 费用，一键在地图上定位 */}
+              {ontrip ? (
+                <div className="ontrip" data-testid="ontrip">
+                  <p className="ontrip-label">旅行中 · 下一站</p>
+                  <p className="ontrip-name">{ontrip.place?.name ?? '待定地点'}</p>
+                  <p className="ontrip-facts">
+                    <span>
+                      第 {ontrip.item.dayIndex + 1} 天 · <b>{ontrip.item.time}</b>
+                    </span>
+                    <span>
+                      {ontrip.item.transit.mode}约 <b>{ontrip.item.transit.minutes} 分钟</b>
+                    </span>
+                    <span>
+                      该站预算 <b>{formatCNY(ontrip.item.cost)}</b>
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    className="ontrip-go"
+                    onClick={() => handleSelectItem(ontrip.item.id)}
+                  >
+                    在地图上定位这一站
+                  </button>
+                </div>
+              ) : null}
               <TripMap
                 trip={trip}
                 selectedDay={selectedDay}
@@ -719,19 +1024,30 @@ export default function App() {
               />
             </div>
 
-            {/* 旅行时间账本：明细放全宽带横排（左栏塞不下，会撑出大片空白） */}
+            {/* 旅行时间账本：结论句在概况栏常驻，逐段明细默认收起（P0-3） */}
             <div
               className={`wb-closure-slot${mobileTab === 'overview' ? ' is-mtab-active' : ''}`}
               data-mtab="overview"
             >
-              {lifecycle ? <JourneyClosure lifecycle={lifecycle} variant="detail" /> : null}
+              <button
+                type="button"
+                className="fold-sum"
+                aria-expanded={closureOpen}
+                onClick={() => setClosureOpen((v) => !v)}
+                data-testid="closure-detail-toggle"
+              >
+                时间账本明细（去程 / 返程 / 逐日可玩）
+              </button>
+              <div className={`fold-body${closureOpen ? ' is-open' : ''}`}>
+                {lifecycle ? <JourneyClosure lifecycle={lifecycle} variant="detail" /> : null}
+              </div>
             </div>
 
             <div
               className={`wb-stay-slot${mobileTab === 'stay' ? ' is-mtab-active' : ''}`}
               data-mtab="stay"
             >
-              <StaySection cityId={cityId} trip={trip} />
+              <StaySection cityId={dayCityId(trip, selectedDay) ?? cityId} trip={trip} />
             </div>
 
             <div
@@ -776,7 +1092,7 @@ export default function App() {
           mode={editor.mode}
           draft={editor.draft}
           dayLabel={`第 ${editor.draft.dayIndex + 1} 天 · ${trip.days[editor.draft.dayIndex]?.date ?? ''}`}
-          cityId={cityId}
+          cityId={dayCityId(trip, editor.draft.dayIndex) ?? cityId}
           onCancel={() => setEditor(null)}
           onSave={handleSaveItem}
         />
@@ -792,7 +1108,7 @@ export default function App() {
             setMemories((prev) => [m, ...prev]);
             setComposer(false);
             setPendingScroll('memory');
-            showToast('已沉淀一张 World Memory：Remember 进度已更新。');
+            showToast('已沉淀一张 World Memory。');
           }}
         />
       ) : null}

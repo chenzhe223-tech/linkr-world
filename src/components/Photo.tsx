@@ -85,7 +85,7 @@ export function photoOf(place: { id: string; kind: string }, cityId?: string): s
 }
 
 /** 城市大图 URL（无则 undefined，调用方回退插画） */
-export function heroPhotoOf(cityId: CityId): string | undefined {
+export function heroPhotoOf(cityId: string): string | undefined {
   return CITY_HERO[cityId];
 }
 
@@ -112,7 +112,7 @@ export function PlacePhoto({ place, cityId }: { place: { id: string; kind: strin
 }
 
 /** 城市英雄区：真实照片 + 压暗渐变；无照片/加载失败回退手绘天际线 */
-export function CityHero({ cityId, children }: { cityId: CityId; children: ReactNode }) {
+export function CityHero({ cityId, children }: { cityId: string; children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const src = heroPhotoOf(cityId);
   const isPhoto = Boolean(src) && !failed;

@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent } from 'react';
 import type { CityInfo } from '../data/cities';
 import type { DateIssue } from '../lib/consistency';
+import type { ReturnPlan, SkeletonLeg } from '../lib/types';
+import SkeletonCard from './SkeletonCard';
 
 export interface QuickChip {
   key: string;
@@ -16,6 +18,20 @@ export const QUICK_CHIPS: QuickChip[] = [
   { key: '美术馆与展览', label: '美术馆与展览' },
   { key: '夜市', label: '夜市' },
   { key: '茶山与徒步', label: '茶山与徒步' },
+];
+
+/** 出发时段选项（去程班次按此排） */
+export const DEPART_SLOTS: Array<{ key: 'auto' | 'morning' | 'afternoon' | 'evening'; label: string }> = [
+  { key: 'auto', label: '推荐' },
+  { key: 'morning', label: '上午' },
+  { key: 'afternoon', label: '下午' },
+  { key: 'evening', label: '傍晚' },
+];
+
+/** 返程方案双选（两种方案都会在 AI 建议里对比给出） */
+export const RETURN_PLANS: Array<{ key: ReturnPlan; label: string; sub: string }> = [
+  { key: 'workday', label: '工作日返程', sub: '赶周一 9 点上班' },
+  { key: 'flexible', label: '时间随意', sub: '不赶上班' },
 ];
 
 /** 自定义标签的本地存储键（跨会话保留用户自己加的标签） */
@@ -37,10 +53,10 @@ export const EXAMPLE_PROMPT =
 
 export const GEN_STEPS_BASE = [
   '读取你的旅行愿望',
-  '对齐目的地的地点与时段',
-  '排布逐日行程与通勤',
-  '核对票价与开放时间口径',
-  '生成行程草稿',
+  '对齐出发时段与到离时间',
+  'AI 全量建议生成中（三档并行）',
+  '分析、组织逐日行程稿',
+  '行程图与时间账成稿',
 ];
 
 interface TripPromptProps {
@@ -59,6 +75,17 @@ interface TripPromptProps {
   onOriginChange: (v: string) => void;
   startDate: string;
   onStartDateChange: (v: string) => void;
+  /** 出发时段（去程班次按此排） */
+  departSlot: 'auto' | 'morning' | 'afternoon' | 'evening';
+  onDepartSlotChange: (v: 'auto' | 'morning' | 'afternoon' | 'evening') => void;
+  /** 抵达首站 / 离开末站的预计时间（"HH:MM"，可空） */
+  arriveTime: string;
+  onArriveTimeChange: (v: string) => void;
+  leaveTime: string;
+  onLeaveTimeChange: (v: string) => void;
+  /** 返程方案：工作日（赶周一上班）/ 时间随意 */
+  returnPlan: ReturnPlan;
+  onReturnPlanChange: (v: ReturnPlan) => void;
   /** 年龄（选填）：节奏与体验按年纪微调 */
   age: string;
   onAgeChange: (v: string) => void;
@@ -69,6 +96,12 @@ interface TripPromptProps {
   dateIssue?: DateIssue | null;
   onApplyDateFix?: () => void;
   onIgnoreDateFix?: () => void;
+  /** 行程骨架：多段交通（意向 + 真实班次），是 AI 生成前的唯一交通依据 */
+  legs: SkeletonLeg[];
+  onLegsChange: (legs: SkeletonLeg[]) => void;
+  onReparseLegs: () => void;
+  /** 是否已从描述识别出多段交通 */
+  skeletonDetected: boolean;
 }
 
 export function TripPrompt({
@@ -86,6 +119,14 @@ export function TripPrompt({
   onOriginChange,
   startDate,
   onStartDateChange,
+  departSlot,
+  onDepartSlotChange,
+  arriveTime,
+  onArriveTimeChange,
+  leaveTime,
+  onLeaveTimeChange,
+  returnPlan,
+  onReturnPlanChange,
   age,
   onAgeChange,
   daysHint,
@@ -93,10 +134,14 @@ export function TripPrompt({
   dateIssue,
   onApplyDateFix,
   onIgnoreDateFix,
+  legs,
+  onLegsChange,
+  onReparseLegs,
+  skeletonDetected,
 }: TripPromptProps) {
   const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => onChange(e.target.value);
   const canSubmit = !generating && (value.trim().length > 0 || chips.length > 0);
-  const genSteps = [`读取你的旅行愿望`, `对齐${city.name}的地点与时段`, ...GEN_STEPS_BASE.slice(2)];
+  const genSteps = [`读取你的旅行愿望`, `对齐${city.name}的时段与到离时间`, ...GEN_STEPS_BASE.slice(2)];
 
   // 自定义标签：用户自己加，本地保留，点了即刻生效（和内置标签同一套逻辑）
   const [customChips, setCustomChips] = useState<string[]>(loadCustomChips);
@@ -175,6 +220,66 @@ export function TripPrompt({
         </div>
       </div>
 
+      {/* 出发时段 + 抵达 / 离开预计时间：AI 据此把第一天与末日排准 */}
+      <div className="trip-fields trip-fields-bound">
+        <div className="field">
+          <label id="tp-slot-label">出发时段</label>
+          <div className="slot-chips" role="group" aria-labelledby="tp-slot-label">
+            {DEPART_SLOTS.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                className="quick-chip"
+                aria-pressed={departSlot === s.key}
+                data-testid={`depart-slot-${s.key}`}
+                onClick={() => onDepartSlotChange(s.key)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="tp-arrive">抵达时间 · 首站</label>
+          <input
+            id="tp-arrive"
+            type="time"
+            value={arriveTime}
+            onChange={(e) => onArriveTimeChange(e.target.value)}
+            data-testid="arrive-time"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="tp-leave">离开时间 · 末站</label>
+          <input
+            id="tp-leave"
+            type="time"
+            value={leaveTime}
+            onChange={(e) => onLeaveTimeChange(e.target.value)}
+            data-testid="leave-time"
+          />
+        </div>
+      </div>
+
+      {/* 返程方案：两种方案都会在 AI 建议里对比给出，这里选按哪种排布 */}
+      <div className="return-plan-row" role="group" aria-label="返程方案">
+        <span className="rp-label">返程方案</span>
+        {RETURN_PLANS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            className="quick-chip"
+            aria-pressed={returnPlan === p.key}
+            data-testid={`return-plan-${p.key}`}
+            onClick={() => onReturnPlanChange(p.key)}
+            title={`${p.label} · ${p.sub}`}
+          >
+            {p.label} · {p.sub}
+          </button>
+        ))}
+        <span className="rp-note">两种方案 AI 都会给，可对比选择</span>
+      </div>
+
       <label htmlFor="wish" className="sr-only">
         写下你的旅行愿望
       </label>
@@ -251,20 +356,30 @@ export function TripPrompt({
         )}
       </div>
 
+      {/* 行程骨架：多段交通先定段、再挑真实班次；没挑的段只标「待选班次」 */}
+      <SkeletonCard
+        legs={legs}
+        onChange={onLegsChange}
+        onReparse={onReparseLegs}
+        detected={skeletonDetected}
+      />
+
       <div className="actions">
         <button
           type="button"
           className="btn btn-primary"
+          data-testid="ai-plan-btn"
           onClick={onGenerate}
           disabled={generating}
           aria-disabled={generating}
+          title="AI 全量建议成稿：往返交通 · 当地交通 · 景点 · 美食 · 文化 · 深度体验 · 文创，逐日行程与行程图按建议组织成稿"
         >
-          {generating ? '正在生成行程…' : `生成${city.name}行程`}
+          {generating ? 'AI 生成中…' : `AI 生成${city.name}行程`}
         </button>
         <span className="actions-note">
           {generating
             ? '请稍候，生成中按钮不可重复点击'
-            : '天数与日期按你写的排：打卡点不求多，只求精和准。'}
+            : '逐日行程与行程图按 AI 全量建议分析、组织、成稿；返程给工作日 / 随意双方案。'}
         </span>
       </div>
 

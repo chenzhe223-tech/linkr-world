@@ -14,6 +14,8 @@ export type PlaceStatus = 'stable' | 'check';
 
 export interface Place {
   id: string;
+  /** 归属城市（全量城市库 key）。城市归属校验的唯一依据，缺失时按「未知」处理，绝不猜测 */
+  cityId?: string;
   name: string;
   nameEn: string;
   /** 行政区／片区 */
@@ -219,6 +221,69 @@ export interface TripLifecycle {
   note: string;
 }
 
+/** 返程方案：workday = 赶周一 9:00 上班前到家；flexible = 不受工作日限制 */
+export type ReturnPlan = 'workday' | 'flexible';
+
+// ─── 行程骨架：意向（intent）+ 班次（service）两层 ──────────────────
+// 铁律：时刻只能来自真实班次。intent 只用来筛选班次，绝不当时刻使用；
+// 没有 service 的段，全链路显示「待选班次」，不允许出现编造的时刻。
+
+export type LegMode = 'flight' | 'train' | 'drive' | 'bus';
+
+/** 班次数据的来源（写在界面上，让用户知道可信度） */
+export type ScheduleSource = 'variflight' | 'skiplagged' | '12306' | 'user';
+
+/** 真实班次：一段交通的具体车次 / 航班 */
+export interface LegService {
+  /** 航班号 / 车次，如 'MU5947' / 'G1373' */
+  no: string;
+  /** 承运人 / 车型，如 '中国东方航空' */
+  carrier: string;
+  /** 出发机场三字码 / 车站名 */
+  fromCode: string;
+  /** 抵达机场三字码 / 车站名 */
+  toCode: string;
+  /** 真实起飞/发车时刻（ISO，含日期；跨日由日期体现） */
+  depISO: string;
+  /** 真实落地/到站时刻（ISO） */
+  arrISO: string;
+  /** 数据来源 */
+  source: ScheduleSource;
+  /** 查询 / 确认时间（ISO） */
+  fetchedAt: string;
+  /** 官方源核验过（飞常准 / 12306 = true；聚合源、用户手填 = false） */
+  verified: boolean;
+  /** 参考票价（人民币；未知为 null） */
+  priceCNY?: number | null;
+  /** 经停次数（0 = 直飞） */
+  stops?: number;
+}
+
+/** 意向时段：只作筛选偏好 */
+export type IntentSlot = 'morning' | 'noon' | 'afternoon' | 'evening' | 'any';
+
+/** 行程骨架的一段 */
+export interface SkeletonLeg {
+  id: string;
+  mode: LegMode;
+  /** 出发城市名 */
+  from: string;
+  /** 抵达城市名 */
+  to: string;
+  /** 意向日期 yyyy-mm-dd */
+  dateISO: string;
+  /** 意向时段（用户口述），仅用于筛选候选班次 */
+  intentSlot?: IntentSlot;
+  /** 意向钟点（分钟）：用户明说"8 点半"时记录，同样只作筛选偏好 */
+  intentMin?: number | null;
+  /** 真实班次；null = 未选定，禁止据此写死时刻 */
+  service: LegService | null;
+  /** 城市角色：destination 目的地 / transit 仅落脚中转 */
+  role: 'destination' | 'transit';
+  /** 备注（如「当晚在昆明落脚，只补觉不排景点」） */
+  note?: string;
+}
+
 /** 闭环引擎的输入（随 Trip 一起留存，便于编辑后重算） */
 export interface JourneyInput {
   origin: string;
@@ -232,6 +297,16 @@ export interface JourneyInput {
   departPref: 'auto' | 'morning' | 'afternoon' | 'evening';
   /** 返程出发时段偏好 */
   returnPref: 'auto' | 'morning' | 'afternoon' | 'evening';
+  /** 抵达首站城市的预计时刻（分钟，自当日 00:00 起）：用户显式填写时覆盖按交通时长推算的抵达 */
+  arriveAtMin?: number;
+  /** 离开末站城市的预计时刻（分钟）：用户显式填写时覆盖 returnPref 推算的返程出发 */
+  leaveAtMin?: number;
+  /** 返程方案：workday = 赶周一 9:00 上班前到家；flexible = 时间随意 */
+  returnPlan?: ReturnPlan;
+  /** 各城停留天数（与 route 对齐、合计 = days）：AI 建议的逐日城市分配驱动城际段落点 */
+  alloc?: number[];
+  /** 行程骨架（真实班次驱动）：有它时，交通段的时刻一律以班次为准，不再估算 */
+  legs?: SkeletonLeg[];
   /** 口径生成时间（ISO），用于「估算 / 查询时间」展示与测试固定；缺省取当前日期 */
   now?: string;
 }

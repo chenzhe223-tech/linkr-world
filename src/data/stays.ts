@@ -13,7 +13,6 @@
 //
 // 每家都带 ctripId，点开即可自行核验，不做二次加工。
 
-import type { CityId } from './cities';
 
 /** 住宿层级 */
 export type StayTier = '国际连锁' | '国内连锁' | '度假奢华' | '精品民宿';
@@ -34,7 +33,7 @@ export type StayTag =
 
 export interface Stay {
   id: string;
-  cityId: CityId;
+  cityId: string;
   /** 携程官方名称 */
   name: string;
   /** 所属酒店集团 */
@@ -56,7 +55,7 @@ export interface Stay {
 export const STAY_SOURCE = '携程酒店（hotel-suggest 名录 + 详情页官方名称/钻级），2026-10-10 抓取';
 
 const S = (
-  cityId: CityId,
+  cityId: string,
   id: string,
   name: string,
   brandGroup: string,
@@ -285,7 +284,7 @@ export const STAYS: Stay[] = [
 ];
 
 /** 某城的住宿清单 */
-export function staysOfCity(cityId: CityId): Stay[] {
+export function staysOfCity(cityId: string): Stay[] {
   return STAYS.filter((s) => s.cityId === cityId);
 }
 
@@ -314,7 +313,7 @@ export interface StayMatch {
  * 只做「排序 + 说明理由」，不臆造任何酒店事实。
  */
 export function matchStays(
-  cityId: CityId,
+  cityId: string,
   opts: { companions?: string; keywords?: string[]; budgetFriendly?: boolean } = {}
 ): StayMatch[] {
   const comp = opts.companions ?? '';

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { ItineraryItem as Item, Trip, TripLeg } from '../lib/types';
 import { placeView } from '../data/tripData';
 import {
@@ -21,6 +22,9 @@ const LEG_LABEL: Record<TripLeg['kind'], string> = {
   intercity: '城际',
   access: '接驳',
 };
+
+/** 餐饮/茶咖类的角标判断仍在 ItineraryItem 内；折叠按时间序，不打乱时间线 */
+const CORE_DEFAULT = 3;
 
 /** 行程块展示时段 → 起始分钟（与 tripData.spanOf 同口径，用于把交通段按时间插进时间线） */
 function startMinOf(time: string): number {
@@ -64,6 +68,16 @@ export function ItineraryBoard({
   const pace = paceOf(km);
   const mins = dayTransitMinutes(trip.items, selectedDay);
   const cost = sumCost(list);
+
+  // P0-3：默认只露 3 个核心体验（按时间顺序），其余折叠在「查看更多」里
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => setMoreOpen(false), [selectedDay]);
+  const coreIds = new Set(list.slice(0, CORE_DEFAULT).map((i) => i.id));
+  // 选中的块永不折叠：新添加/点选的块必须留在可视区（折叠块虽零高但按钮 bbox 仍会溢出到邻块上，点不中）
+  if (selectedItemId && coreIds.has(selectedItemId) === false && list.some((i) => i.id === selectedItemId)) {
+    coreIds.add(selectedItemId);
+  }
+  const tuckedCount = list.length - coreIds.size;
 
   // 当天的交通段：按时间与行程块并入同一条时间线（时间线从出发连续到返程结束）
   const dayLegs = (legs ?? []).filter((l) => l.dayIndex === selectedDay);
@@ -135,7 +149,7 @@ export function ItineraryBoard({
             padding: '9px 13px',
             borderLeft: '2px solid var(--red)',
             background: 'rgba(168,71,60,.08)',
-            fontSize: 12,
+            fontSize: 14,
             lineHeight: 1.7,
             color: '#7E3229',
             borderRadius: '0 3px 3px 0',
@@ -154,7 +168,7 @@ export function ItineraryBoard({
             padding: '9px 13px',
             borderLeft: '2px solid var(--orange)',
             background: 'rgba(255,149,0,.09)',
-            fontSize: 12,
+            fontSize: 14,
             lineHeight: 1.7,
             color: '#B25E00',
             borderRadius: '0 3px 3px 0',
@@ -171,7 +185,7 @@ export function ItineraryBoard({
             padding: '9px 13px',
             borderLeft: '2px solid var(--orange)',
             background: 'rgba(255,149,0,.09)',
-            fontSize: 12,
+            fontSize: 14,
             lineHeight: 1.7,
             color: '#B25E00',
             borderRadius: '0 3px 3px 0',
@@ -190,7 +204,7 @@ export function ItineraryBoard({
             border: '1px dashed var(--rule-strong)',
             borderRadius: 3,
             textAlign: 'center',
-            fontSize: 13,
+            fontSize: 14.75,
             color: 'var(--ink-3)',
           }}
         >
@@ -242,7 +256,7 @@ export function ItineraryBoard({
                     <span className="tl-node" aria-hidden="true" />
                   </div>
                   <div className="tl-body">
-                    <p style={{ fontSize: 12, color: 'var(--sub)' }}>
+                    <p style={{ fontSize: 14, color: 'var(--sub)' }}>
                       行程块 {item.id} 引用的地点“{item.placeId}”不在地点库中，已保留占位。
                     </p>
                   </div>
@@ -256,6 +270,7 @@ export function ItineraryBoard({
                 place={place}
                 cityId={cityId}
                 isSelected={item.id === selectedItemId}
+                tucked={!moreOpen && !coreIds.has(item.id)}
                 onSelect={() => onSelectItem(item.id)}
                 onEdit={() => onEditItem(item)}
                 onDelete={() => onDeleteItem(item.id)}
@@ -273,6 +288,18 @@ export function ItineraryBoard({
           </li>
         </ul>
       )}
+
+      {tuckedCount > 0 ? (
+        <button
+          type="button"
+          className="fold-sum"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((v) => !v)}
+          data-testid="day-more"
+        >
+          {moreOpen ? '收起其余体验' : `查看更多体验（${tuckedCount}）`}
+        </button>
+      ) : null}
 
       {list.length === 0 ? (
         <div className="add-slot" style={{ marginTop: 14 }}>

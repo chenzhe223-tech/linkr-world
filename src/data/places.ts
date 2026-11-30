@@ -3,7 +3,6 @@
 // 票价、开放时间与地址均按公开渠道（景区官方公告 / 官方小程序 / 主流票务平台公示）
 // 整理；坐标用于示意地图排布，不作为导航依据。出发前请以当日官方公示为准。
 
-import type { CityId } from './cities';
 
 export type PlaceKind =
   | 'bookstore'
@@ -22,7 +21,7 @@ export type PlaceKind =
 
 export interface Place {
   id: string;
-  cityId: CityId;
+  cityId: string;
   name: string;
   nameEn: string;
   district: string;
@@ -40,7 +39,7 @@ export interface Place {
 }
 
 const p = (
-  cityId: CityId,
+  cityId: string,
   id: string,
   name: string,
   nameEn: string,
@@ -1356,6 +1355,6 @@ export function getPlace(id: string): Place | undefined {
   return PLACE_BY_ID[id];
 }
 
-export function placesOfCity(cityId: CityId): Place[] {
+export function placesOfCity(cityId: string): Place[] {
   return PLACES.filter((pl) => pl.cityId === cityId);
 }

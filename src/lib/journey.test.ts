@@ -18,7 +18,7 @@ import {
   planJourneyLegs,
   playDaysEquivalent,
 } from './journey';
-import { createTrip } from '../data/tripData';
+import { fixtureTrip as createTrip, makeFixturePlan } from './testPlan';
 import type { ItineraryItem, JourneyInput } from './types';
 
 const base = (over: Partial<JourneyInput> = {}): JourneyInput => ({
@@ -83,23 +83,44 @@ describe('场景 A · 三天同城往返：去程与返程都必须排，且如�
     expect(lc.pending.some((p) => p.includes('确认班次'))).toBe(true);
   });
 
-  it('生成器按当日窗口限流：抵达日与返程日排的块数少于完整日', () => {
-    const trip = createTrip('tengchong', { origin: '上海', days: 3, startDate: '2026-10-17' });
+  it('AI 成稿不删块，时间账如实反映窗口（首末日窗口被交通压缩）', () => {
+    const opts = { origin: '上海', days: 3, startDate: '2026-10-17' };
+    const plan = makeFixturePlan('tengchong', opts);
+    const trip = createTrip('tengchong', opts);
+    // 新架构：逐日行程与 AI 建议 1:1 装配（分析 → 组织 → 成稿），不按窗口删块
+    const planBlocks = plan.days.reduce((s, d) => s + d.blocks.length, 0);
+    expect(trip.items.length).toBe(planBlocks);
+    // 抵达日主题如实留痕；块数 ≤ 完整日（守规矩的 AI 建议本来就少排）
     const perDay = trip.days.map(
       (d) => trip.items.filter((i) => i.dayIndex === d.index).length
     );
     expect(perDay[0]).toBeLessThanOrEqual(perDay[1]);
     expect(perDay[2]).toBeLessThanOrEqual(perDay[1]);
     expect(trip.days[0].theme).toContain('抵达');
+    // 时间账如实：首日 / 末日的时间窗小于中间的完整日
+    const lc = buildLifecycle(trip.journey!, trip.items);
+    expect(lc.days[0].windowMinutes).toBeLessThan(lc.days[1].windowMinutes);
+    expect(lc.days[2].windowMinutes).toBeLessThan(lc.days[1].windowMinutes);
   });
 
-  it('生成的每一天，行程块都落在当天可用时间窗内（无"交通没完就开玩"）', () => {
-    const trip = createTrip('tengchong', { origin: '上海', days: 3, startDate: '2026-10-17' });
+  it('用户给了预计到离时间时，行程块都落在当天可用时间窗内（无"交通没完就开玩"）', () => {
+    const trip = createTrip('tengchong', {
+      origin: '上海',
+      days: 3,
+      startDate: '2026-10-17',
+      arriveTime: '11:00',
+      leaveTime: '21:00',
+    });
     const lc2 = buildLifecycle(trip.journey!, trip.items);
     const blocks = lc2.feasibility.issues.filter(
       (i) => i.code === 'activity-before-arrival' || i.code === 'activity-after-return'
     );
     expect(blocks).toEqual([]);
+    // 交通段时刻确实按用户填写的预计时间对齐
+    const out = lc2.legs.find((l) => l.kind === 'outbound')!;
+    const back = lc2.legs.find((l) => l.kind === 'return')!;
+    expect(out.endMin).toBe(11 * 60);
+    expect(back.startMin).toBe(21 * 60);
   });
 });
 
@@ -180,18 +201,26 @@ describe('场景 C · 末日一早返程：自动压缩内容并提前去枢纽'
     expect(early.feasibility.suggestions.join('|')).toContain('返程日已被交通占满');
   });
 
-  it('末日排的块数不超过压缩后的容量', () => {
-    const trip = createTrip('tengchong', {
+  it('返程日窗口被压缩如实反映：AI 成稿不删块，越窗冲突如实报出', () => {
+    const opts = {
       origin: '上海',
       days: 3,
       startDate: '2026-10-17',
-      returnPref: 'morning',
-    });
+      returnPref: 'morning' as const,
+    };
+    const plan = makeFixturePlan('tengchong', opts);
+    const trip = createTrip('tengchong', opts);
     const last = trip.days[trip.days.length - 1];
     const count = trip.items.filter((i) => i.dayIndex === last.index).length;
+    // 成稿与 AI 建议 1:1：早返程不静默删块，而是如实反映时间账
+    expect(count).toBe(plan.days[plan.days.length - 1].blocks.length);
     const lc = buildLifecycle(trip.journey!, trip.items);
-    const cap = lc.days[lc.days.length - 1].capacity;
-    expect(count).toBeLessThanOrEqual(Math.max(2, cap));
+    const lastLc = lc.days[lc.days.length - 1];
+    // 早返程把末日窗口压到远小于首日/中间日
+    expect(lastLc.windowMinutes).toBeLessThan(lc.days[0].windowMinutes);
+    expect(lastLc.playMinutes).toBeLessThan(lc.days[1].playMinutes);
+    // 建议里的块若超出被压缩的窗口，可行性层如实报出（而不是假装能玩）
+    expect(lc.feasibility.issues.some((i) => i.code === 'activity-after-return')).toBe(true);
   });
 });
 

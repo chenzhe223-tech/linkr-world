@@ -96,7 +96,8 @@ export function boxCenter(box: GeoBox): { lat: number; lng: number } {
 /** 点集包围盒（可给最小跨度，避免极近的点被放到无法辨认的缩放级别） */
 export function bboxOfPoints(
   pts: Array<{ lat: number; lng: number }>,
-  minSpanDeg = 0
+  minSpanDeg = 0,
+  padRatio = 0.1
 ): GeoBox | null {
   const valid = pts.filter(
     (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
@@ -110,7 +111,7 @@ export function bboxOfPoints(
   let lngMax = Math.max(...lngs);
   const pad = (lo: number, hi: number): [number, number] => {
     const span = Math.max(hi - lo, minSpanDeg);
-    const extra = span * 0.1;
+    const extra = span * padRatio;
     const mid = (lo + hi) / 2;
     return [mid - span / 2 - extra, mid + span / 2 + extra];
   };
@@ -170,6 +171,62 @@ export const CN_GEO_SOURCE = {
 /** 底图是否可用（数据缺失时组件显示降级提示，不留空白） */
 export const CHINA_GEO_READY = LAND_PATHS.length > 0 && PROVINCE_PATHS.length > 0;
 
+/* ── 针点标签防压叠（2026-11-19 用户反馈：苏州密集坐标下标签互相盖住）── */
+
+export interface LabelCandidate {
+  id: string;
+  /** 画框内百分比定位（0–100） */
+  leftPct: number;
+  topPct: number;
+  text: string;
+  /** 数字越小越优先显示（active → current → end → start → 其余） */
+  priority: number;
+  /** 标签是否排在点的下方（决定碰撞盒位置） */
+  below: boolean;
+}
+
+/**
+ * 从候选标签里挑出互不重叠的一组显示。
+ * 贪心：按优先级依次放置，与已放下的任何一个碰撞就放弃（被压住的仍有 title 提示）。
+ * 标签盒按字号估算（CJK 全角字宽 ≈ 1em），返回应显示的 id 集合。
+ */
+export function pickVisibleLabels(
+  cands: LabelCandidate[],
+  frameW: number,
+  frameH: number,
+  fontPx = 13
+): Set<string> {
+  const out = new Set<string>();
+  if (frameW <= 0 || frameH <= 0) {
+    for (const c of cands) out.add(c.id);
+    return out;
+  }
+  const sorted = [...cands].sort((a, b) => a.priority - b.priority);
+  const kept: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const c of sorted) {
+    const w = c.text.length * fontPx + 12;
+    const h = fontPx * 1.7;
+    const cx = (c.leftPct / 100) * frameW;
+    const dotY = (c.topPct / 100) * frameH;
+    const cy = c.below ? dotY + fontPx * 2 : dotY - fontPx * 2;
+    const box = { x: cx - w / 2, y: cy - h / 2, w, h };
+    const hit = kept.some(
+      (k) =>
+        !(
+          box.x + box.w < k.x - 3 ||
+          box.x > k.x + k.w + 3 ||
+          box.y + box.h < k.y - 2 ||
+          box.y > k.y + k.h + 2
+        )
+    );
+    if (!hit) {
+      out.add(c.id);
+      kept.push(box);
+    }
+  }
+  return out;
+}
+
 /* ── 经纬网（按视野自动选间隔，任何缩放级别都有经纬线） ───── */
 
 const GC_STEPS = [10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
@@ -193,7 +250,7 @@ export interface GraticuleLine {
   anchor: 'start' | 'middle';
 }
 
-/** 某个视野下的经纬网 + 标注（标注贴左／下边） */
+/** 某个视野下的经纬网 + 标注（标注贴左／下边，按字号内缩，避免贴边被画框裁掉） */
 export function graticuleFor(box: GeoBox): GraticuleLine[] {
   const step = graticuleStep(Math.max(box.lngMax - box.lngMin, box.latMax - box.latMin));
   const out: GraticuleLine[] = [];
@@ -201,6 +258,10 @@ export function graticuleFor(box: GeoBox): GraticuleLine[] {
   const xHi = box.lngMax * KX;
   const yLo = 90 - box.latMax;
   const yHi = 90 - box.latMin;
+  // 与组件里 fontSize={viewBox.w * 0.017} 同口径：标注尺寸 = 视野宽度的 1.7%
+  const fs = (xHi - xLo) * 0.017;
+  // 「120.0°E」约 4 个字宽（每字 ≈ 0.62em）——横向半宽估 1.35×fs
+  const halfW = fs * 1.35;
   const startLng = Math.ceil(box.lngMin / step) * step;
   for (let lng = startLng; lng <= box.lngMax; lng += step) {
     const x = lng * KX;
@@ -209,8 +270,9 @@ export function graticuleFor(box: GeoBox): GraticuleLine[] {
       a: [x, yLo],
       b: [x, yHi],
       label: fmtLng(lng),
-      lx: x,
-      ly: yHi - (yHi - yLo) * 0.012,
+      // 经度标注贴下边：离底边 1.15×fs（容纳降部），横向夹紧防止两端被裁
+      lx: Math.min(Math.max(x, xLo + halfW), xHi - halfW),
+      ly: yHi - fs * 1.15,
       anchor: 'middle',
     });
   }
@@ -222,8 +284,9 @@ export function graticuleFor(box: GeoBox): GraticuleLine[] {
       a: [xLo, y],
       b: [xHi, y],
       label: fmtLat(lat),
-      lx: xLo + (xHi - xLo) * 0.008,
-      ly: y - (yHi - yLo) * 0.012,
+      // 纬度标注贴左边：离左边 0.5×fs，纵向夹紧防止最上/最下一条被裁
+      lx: xLo + fs * 0.5,
+      ly: Math.min(Math.max(y - fs * 0.32, yLo + fs * 1.1), yHi - fs * 0.55),
       anchor: 'start',
     });
   }

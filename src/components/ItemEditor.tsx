@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CostCategory, ItineraryItem, TimeSlot } from '../lib/types';
 import { placeView, registerCustomPlace, tripPlacesOfCity, TRANSIT_RATE } from '../data/tripData';
-import { getCity, type CityId } from '../data/cities';
+import { getCity } from '../data/cities';
 import { COST_CATEGORY_LABEL, SLOT_LABEL, parseStartMinutes } from '../lib/tripMath';
 import { loadMapKey, saveMapKey, searchBuiltIn, searchMap, type PlaceHit } from '../lib/poiSearch';
 import { Modal } from './Modal';
@@ -23,7 +23,7 @@ export interface EditorDraft {
   relateLine: string;
 }
 
-export function emptyDraft(cityId: CityId, dayIndex: number): EditorDraft {
+export function emptyDraft(cityId: string, dayIndex: number): EditorDraft {
   const places = tripPlacesOfCity(cityId);
   return {
     dayIndex,
@@ -65,7 +65,7 @@ interface ItemEditorProps {
   mode: 'add' | 'edit';
   draft: EditorDraft;
   dayLabel: string;
-  cityId: CityId;
+  cityId: string;
   onCancel: () => void;
   onSave: (item: ItineraryItem) => void;
 }
@@ -393,7 +393,7 @@ export function ItemEditor({ mode, draft, dayLabel, cityId, onCancel, onSave }: 
               display: 'flex',
               alignItems: 'center',
               gap: 8,
-              fontSize: 11.5,
+              fontSize: 13.5,
               letterSpacing: 0,
               textTransform: 'none',
               color: 'var(--ink-2)',

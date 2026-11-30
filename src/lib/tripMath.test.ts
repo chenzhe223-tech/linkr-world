@@ -8,7 +8,8 @@
 import { describe, expect, it } from 'vitest';
 import { CITIES, CITY_BY_ID, currentMonth, getCity, seasonOfMonth, type CityId } from '../data/cities';
 import { getPlace } from '../data/places';
-import { MAX_TRIP_DAYS, ROAM_COMFORT_KM_PER_DAY, createTrip, placeView, tripPlacesOfCity } from '../data/tripData';
+import { ROAM_COMFORT_KM_PER_DAY, aiPlanToTrip, placeView, tripPlacesOfCity } from '../data/tripData';
+import { fixtureBlock, fixtureTrip as createTrip, makeFixturePlan, makePlanFromDays } from './testPlan';
 import {
   FIVE_R_META,
   bboxOf,
@@ -30,6 +31,8 @@ import {
   project,
   sumCost,
   summarizePrompt,
+  dayCityId,
+  tripCityIds,
 } from './tripMath';
 import { buildMood } from './mood';
 import type { MemoryEntry, Trip } from './types';
@@ -193,10 +196,43 @@ describe('天数与日期驱动行程', () => {
     expect(one.items.every((i) => i.dayIndex === 0)).toBe(true);
   });
 
-  it('天数超过精选上限时收敛到上限，绝不虚构额外日子', () => {
+  it('天数自由定义：9 天就排 9 天，不再封顶 5 天（2026-11-19）', () => {
     const t = createTrip('beijing', { days: 9 });
-    expect(t.days).toHaveLength(MAX_TRIP_DAYS);
-    expect(new Set(t.items.map((i) => i.dayIndex)).size).toBeLessThanOrEqual(5);
+    expect(t.days).toHaveLength(9);
+    expect(new Set(t.items.map((i) => i.dayIndex)).size).toBe(9);
+    // 超出精选骨架的「加逛日」必须落在对应天序上，且不空天
+    for (let d = 0; d < 9; d++) {
+      expect(dayItems(t.items, d).length, `day ${d}`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('AI 成稿跨天不重复、天数照排、不空天（北京 8 天）', () => {
+    const t = createTrip('beijing', { days: 8 });
+    expect(t.days).toHaveLength(8);
+    for (let d = 0; d < 8; d++) {
+      expect(dayItems(t.items, d).length, `day ${d}`).toBeGreaterThanOrEqual(1);
+    }
+    // 成稿 1:1 装配 AI 建议；真实地点跨天不重复（AI 示意点位以 ai- 开头，不参与查重口径）
+    const plan = makeFixturePlan('beijing', { days: 8 });
+    expect(t.items.length).toBe(plan.days.reduce((s, d) => s + d.blocks.length, 0));
+    const realIds = t.items.map((i) => i.placeId).filter((pid) => getPlace(pid));
+    expect(new Set(realIds).size).toBe(realIds.length);
+  });
+
+  it('真实地点用尽时落 AI 示意点位：天数照排、不空天、如实标注（西安 8 天）', () => {
+    const t = createTrip('xian', { days: 8 });
+    expect(t.days).toHaveLength(8);
+    for (let d = 0; d < 8; d++) {
+      expect(dayItems(t.items, d).length, `day ${d}`).toBeGreaterThanOrEqual(1);
+    }
+    // 匹配不上地点库的块登记「AI 示意点位」：不冒充真实地点，状态与来源如实
+    for (const i of t.items) {
+      const p = placeView(i.placeId)!;
+      if (p.id.startsWith('ai-') || p.id.startsWith('cus-')) {
+        expect(p.status, p.id).toBe('check');
+        expect(p.source, p.id).toContain('AI');
+      }
+    }
   });
 
   it('出发日期驱动逐日日期（写哪天就从哪天开始）', () => {
@@ -207,24 +243,27 @@ describe('天数与日期驱动行程', () => {
     expect(t.days[0].date).toContain('周二');
   });
 
-  it('周一出发时自动避开周一闭馆的地点，并在当日基调里留痕', () => {
-    // 2026-10-12 是周一：上海 D1 的豫园（周一闭园）应被剔除
+  it('周一闭馆由 AI 建议层规避：装配层 1:1 不删块，闭馆约束进 AI 提示词', () => {
+    // 2026-10-12 是周一。新架构：闭馆日回避写进 AI 提示词硬约束（aiPlan.test 覆盖），
+    // 装配层对 AI 建议原样成稿——不按星期几静默删块（删块会掩盖 AI 建议的毛病）
+    const plan = makeFixturePlan('shanghai', { startDate: '2026-10-12' });
     const t = createTrip('shanghai', { startDate: '2026-10-12' });
-    const d1 = dayItems(t.items, 0).map((i) => i.placeId);
-    expect(d1).not.toContain('sh-yu');
-    expect(d1.length).toBeGreaterThanOrEqual(2);
-    expect(t.days[0].pace).toContain('周一闭馆');
+    expect(t.days[0].dateISO).toBe('2026-10-12');
+    expect(t.items.length).toBe(plan.days.reduce((s, d) => s + d.blocks.length, 0));
+    expect(dayItems(t.items, 0).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('关键词驱动精排：写书店就排进书店，景点不超精排上限，餐饮只做补充', () => {
+  it('关键词驱动成稿：写书店就排进书店；每天块数有上限，餐饮只做补充', () => {
     const t = createTrip('shanghai', { days: 3, keywords: '想逛书店，慢慢走' });
     const kinds = t.items.map((i) => placeView(i.placeId)!.kind);
     expect(kinds).toContain('bookstore');
+    const isFnb = (pid: string) =>
+      ['food', 'cafe', 'tea', 'dessert'].includes(placeView(pid)!.kind);
     for (let d = 0; d < t.days.length; d++) {
       const list = dayItems(t.items, d);
-      // 景点块遵守精排上限（3），餐饮补充块（id 含 fnb）另计但最多 3 块
-      expect(list.filter((i) => !i.id.includes('-fnb-')).length, `D${d + 1} 景点`).toBeLessThanOrEqual(3);
-      expect(list.filter((i) => i.id.includes('-fnb-')).length, `D${d + 1} 餐饮`).toBeLessThanOrEqual(3);
+      // 非餐饮块遵守精排上限（3）；餐饮补充块最多 3 块
+      expect(list.filter((i) => !isFnb(i.placeId)).length, `D${d + 1} 景点`).toBeLessThanOrEqual(3);
+      expect(list.filter((i) => isFnb(i.placeId)).length, `D${d + 1} 餐饮`).toBeLessThanOrEqual(3);
       expect(list.length, `D${d + 1} 合计`).toBeGreaterThanOrEqual(2);
     }
     // 个性化：输入写了咖啡，应出现咖啡/茶类点位
@@ -259,7 +298,7 @@ describe('十城行程不变量', () => {
     for (const id of CITY_IDS) {
       const t = trips[id];
       expect(t.destination).toBe(CITY_BY_ID[id].name);
-      expect(cityOfTrip(t).id).toBe(id);
+      expect(cityOfTrip(t)?.id).toBe(id);
     }
   });
 
@@ -298,28 +337,41 @@ describe('十城行程不变量', () => {
     }
   });
 
-  it('每个 placeId 都能在地点库与展示视图中解析', () => {
+  it('每个 placeId 都能在展示视图中解析；真实地点属于本城，示意点位如实标注', () => {
     for (const id of CITY_IDS) {
       for (const item of trips[id].items) {
         const raw = getPlace(item.placeId);
         const view = placeView(item.placeId);
-        expect(raw, `${id}/${item.placeId}`).toBeDefined();
         expect(view, `${id}/${item.placeId}`).toBeDefined();
-        // 地点必须属于该城市
-        expect(raw!.cityId, `${id}/${item.placeId}`).toBe(id);
-        expect(view!.name).toBe(raw!.name);
+        if (raw) {
+          // 地点库真实地点：必须属于该城市且展示视图同名
+          expect(raw.cityId, `${id}/${item.placeId}`).toBe(id);
+          expect(view!.name).toBe(raw.name);
+        } else {
+          // AI 示意点位（合成 id）：不冒充真实地点，状态与来源如实
+          expect(item.placeId.startsWith('ai-') || item.placeId.startsWith('cus-')).toBe(true);
+          expect(view!.status, `${id}/${item.placeId}`).toBe('check');
+        }
       }
     }
   });
 
-  it('门票类行程块费用严格等于地点库 ticket（单一来源）', () => {
-    for (const id of CITY_IDS) {
-      for (const item of trips[id].items) {
-        if (item.costCategory !== 'ticket') continue;
-        const place = getPlace(item.placeId)!;
-        expect(item.cost, `${id}/${item.placeId}`).toBe(place.ticket);
-      }
-    }
+  it('费用来自 AI 建议装配：免费归零、区间取中位，不从地点库覆盖', () => {
+    const plan = makePlanFromDays([
+      {
+        city: '上海',
+        blocks: [
+          fixtureBlock('morning', '09:00–11:00', 'attraction', '外滩', '免费'),
+          fixtureBlock('afternoon', '13:00–14:00', 'attraction', '上海博物馆', '¥20–40'),
+          fixtureBlock('evening', '18:00–19:00', 'food', '本地风味小馆', '¥60'),
+        ],
+      },
+    ]);
+    const t = aiPlanToTrip(plan, { route: ['shanghai'], startDate: '2026-10-13' });
+    const costs = dayItems(t.items, 0).map((i) => i.cost);
+    expect(costs).toEqual([0, 30, 60]); // 免费 = 0；区间取中位；实价原样
+    // 即便地点库有 ticket 值，也不覆盖 AI 建议里的费用口径（单一来源 = AI 建议）
+    expect(costs.every((c) => Number.isFinite(c) && c >= 0)).toBe(true);
   });
 
   it('预算分项合计与总额勾稽，逐日合计等于行程块总额', () => {
@@ -355,16 +407,55 @@ describe('十城行程不变量', () => {
     expect(b3.totalForParty).toBeCloseTo(b3.total * 3, 6);
   });
 
-  it('行程内地点去重，且与"未排入"地点互斥互补', () => {
+  it('行程内真实地点去重，且与"未排入"地点互斥互补', () => {
     for (const id of CITY_IDS) {
       const t = trips[id];
-      const used = placesInTrip(t);
+      const poolIds = new Set(tripPlacesOfCity(id).map((p) => p.id));
+      // 只对地点库真实地点计数（AI 示意点位不在地点库池内，不参与互补口径）
+      const used = placesInTrip(t).filter((p) => poolIds.has(p.id));
       expect(new Set(used.map((p) => p.id)).size, id).toBe(used.length);
       const usedIds = new Set(used.map((p) => p.id));
       const spare = placesNotInTrip(t);
       expect(spare.every((p) => !usedIds.has(p.id)), id).toBe(true);
       expect(usedIds.size + spare.length, id).toBe(tripPlacesOfCity(id).length);
     }
+  });
+});
+
+// ── P0-1 城市归属校验：多城行程不得被无关城市污染（2026-11-20） ──
+
+describe('城市归属校验（腾冲＋丽江）', () => {
+  const multi = createTrip('tengchong', {
+    days: 5,
+    startDate: '2026-11-21',
+    route: ['tengchong', 'lijiang'],
+  });
+  // 目的地口径与 App 多城标题一致（「腾冲 → 丽江」曾让旧代码回退上海）
+  const trip: Trip = { ...multi, destination: '腾冲 → 丽江' };
+
+  it('dayCityId 每天都落在行程内城市，不猜默认城', () => {
+    const ids = trip.days.map((d) => dayCityId(trip, d.index));
+    for (const id of ids) expect(['tengchong', 'lijiang']).toContain(id!);
+    expect(new Set(ids).size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('placesNotInTrip 只在行程城市内找，绝不混入上海/无锡', () => {
+    const spare = placesNotInTrip(trip);
+    const foreign = spare.filter((p) => !['tengchong', 'lijiang'].includes(p.cityId ?? ''));
+    expect(foreign.map((p) => `${p.cityId}:${p.name}`)).toEqual([]);
+  });
+
+  it('cityOfTrip 取行程首城；tripCityIds 按地点归属去重', () => {
+    expect(cityOfTrip(trip)?.id).toBe('tengchong');
+    expect(tripCityIds(trip)).toEqual(expect.arrayContaining(['tengchong', 'lijiang']));
+  });
+
+  it('匹配失败时给空状态（null / 空数组），不再回退上海', () => {
+    const orphan: Trip = { ...trip, items: [], destination: '不存在之城' };
+    expect(cityOfTrip(orphan)).toBeNull();
+    expect(tripCityIds(orphan)).toEqual([]);
+    expect(placesNotInTrip(orphan)).toEqual([]);
+    expect(dayCityId(orphan, 0)).toBeNull();
   });
 });
 

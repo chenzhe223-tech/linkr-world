@@ -15,19 +15,11 @@ export function MemorySection({ memories, onCompose, onDelete, anchorRef }: Memo
       <div className="memory-head">
         <div>
           <p className="eyebrow">Remember · 世界记忆</p>
-          <h2 id="memory-h" style={{ fontSize: 21, marginTop: 8 }}>
+          <h2 id="memory-h" className="memory-h">
             把一次真实的相遇，留成一张记忆
           </h2>
-          <p
-            style={{
-              marginTop: 8,
-              fontSize: 13,
-              lineHeight: 1.8,
-              color: 'var(--ink-2)',
-              maxWidth: 620,
-            }}
-          >
-            记忆不是动态流、不是打卡。它是这趟旅程里一个具体的人、一处具体的街角，和一句你当时真的听见的话。
+          <p className="memory-sub">
+            不是打卡 —— 是这趟旅程里一个具体的人、一处街角、一句当时听见的话。
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={onCompose}>
@@ -40,9 +32,7 @@ export function MemorySection({ memories, onCompose, onDelete, anchorRef }: Memo
           <span className="me-mark" aria-hidden="true">
             <RememberMark size={26} />
           </span>
-          还没有记忆。从日程里选一个行程块，点“记住这一刻”，写下你记得的那个人或那句话。
-          <br />
-          保存后，五 R 进度中的 <strong style={{ color: '#7C5A82' }}>Remember</strong> 会计入这张卡片。
+          从日程里选一个行程块，点「记住这一刻」，写下那个人或那句话。
         </div>
       ) : (
         <div className="memory-grid">

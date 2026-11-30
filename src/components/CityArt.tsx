@@ -32,7 +32,7 @@ function Skyline({ id, color, children }: { id: string; color: string; children:
   );
 }
 
-const SKYLINES: Record<CityId, ReactNode> = {
+const SKYLINES: Record<string, ReactNode> = {
   // 上海：陆家嘴三件套 + 外滩钟楼
   shanghai: (
     <g fill="#0B3A5B">
@@ -263,7 +263,7 @@ const SKYLINES: Record<CityId, ReactNode> = {
 };
 
 /** 城市地标天际线横幅（离线插画，不依赖外链图片） */
-export function CitySkyline({ cityId }: { cityId: CityId }) {
+export function CitySkyline({ cityId }: { cityId: string }) {
   const city = getCity(cityId);
   if (!city) return null;
   return (

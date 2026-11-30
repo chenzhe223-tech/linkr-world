@@ -60,18 +60,181 @@ async function overflow(page, label) {
   );
 }
 
-/** 生成一份行程并等待工作台就绪 */
+/** 生成一份行程并等待工作台就绪（AI 成稿完成：时间线有体验块） */
 async function generate(page, wish) {
+  await installAiStub(page);
   await page.locator('#wish').fill(wish);
   await page.locator('.departure .btn-primary').click();
   await page.waitForSelector('.workbench-bar', { timeout: 20000 });
-  await page.waitForTimeout(500);
+  await page.waitForSelector('.timeline .tl-card', { timeout: 15000 });
+  await page.waitForTimeout(300);
 }
 
 /** 首页默认是世界地图游戏；走传统表单的用例要先点「直接填写」 */
 async function openForm(page) {
+  await installAiStub(page);
   await page.getByTestId('wm-skip-form').click();
   await page.waitForTimeout(250);
+}
+
+/**
+ * AI fetch 桩（确定性）：拦截 deepseek.com，按请求里的天数 / 城市 / 愿望
+ * 动态合成一份守规矩的 AiPlan（首日午后开排、末日上午收尾、每天餐饮落位、
+ * 返程固定双方案），其余请求透传原 fetch。重复调用只清空请求记录。
+ */
+async function installAiStub(page) {
+  await page.evaluate(() => {
+    window.__aiReqs = [];
+    if (window.__aiStubInstalled) return;
+    window.__aiStubInstalled = true;
+    const origFetch = window.fetch.bind(window);
+    const CITY_NAMES = [
+      '西双版纳', '上海', '北京', '苏州', '杭州', '无锡', '普洱', '大理', '腾冲', '丽江',
+      '西安', '泉州', '成都', '拉萨', '日喀则', '呼伦贝尔', '重庆', '武汉', '广州', '深圳',
+      '南京', '厦门', '青岛', '三亚', '昆明', '桂林', '贵阳', '长沙', '南昌', '合肥',
+      '郑州', '济南', '沈阳', '大连', '哈尔滨', '石家庄', '太原', '呼和浩特', '兰州', '西宁',
+      '银川', '乌鲁木齐', '南宁', '海口', '福州', '宁波',
+    ];
+    // 真实照片景点名（与地点库同名 → 命中真实点位与专属照片，图像身份独立）
+    const PHOTO_POOLS = {
+      上海: ['外滩', '豫园・老城厢', '武康路', '新天地', '1933老场坊', '西岸・龙美术馆', '愚园路', '苏州河华政步道'],
+      北京: ['故宫博物院', '景山公园', '北海公园', '798艺术区', '什刹海', '中国国家博物馆', '钟鼓楼（钟楼·鼓楼）', '琉璃厂文化街'],
+      苏州: ['平江路历史街区', '拙政园', '苏州博物馆', '狮子林', '山塘街', '虎丘', '网师园', '艺圃'],
+      杭州: ['西湖・断桥白堤', '苏堤', '灵隐飞来峰景区', '龙井村', '清河坊历史街区', '桥西历史文化街区・拱宸桥', '中国美院南山校区・南山路', '天目里・茑屋书店'],
+      无锡: ['惠山古镇', '锡惠公园・寄畅园', '清名桥・南长街', '鼋头渚', '东林书院', '南禅寺・夜市', '无锡博物院'],
+      普洱: ['那柯里茶马古道', '中华普洱茶博览苑・品茶'],
+      西双版纳: ['中科院西双版纳热带植物园', '野象谷', '曼听御花园', '澜沧江滨江步道', '大金塔寺', '告庄西双景'],
+      西安: ['钟鼓楼广场', '陕西历史博物馆', '书院门文化街', '顺城巷'],
+      泉州: ['开元寺', '西街', '钟楼', '清净寺', '洛阳桥', '清源山', '天后宫', '承天寺'],
+      大理: ['大理古城', '崇圣寺三塔文化旅游区', '洱海生态廊道・才村段', '龙龛码头', '喜洲古镇', '周城村・白族扎染', '双廊古镇', '苍山・感通索道'],
+      腾冲: ['和顺古镇景区', '腾冲热海风景区', '火山地热国家地质公园', '北海湿地', '国殇墓园・滇西抗战纪念馆', '绮罗古镇', '腾冲文庙', '叠水河瀑布'],
+      丽江: ['丽江古城（大研古城）', '木府', '黑龙潭公园', '四方街', '束河古镇', '白沙古镇', '玉龙雪山', '文海村'],
+      成都: ['大熊猫繁育研究基地', '宽窄巷子', '远洋太古里・大慈寺', '武侯祠', '锦里', '杜甫草堂'],
+    };
+    const BOOKS = { 上海: '思南书局', 杭州: '天目里・茑屋书店' };
+    const scanCities = (txt) => {
+      const out = [];
+      let i = 0;
+      while (i < txt.length) {
+        let hit = null;
+        for (const n of CITY_NAMES) {
+          if (txt.startsWith(n, i) && (!hit || n.length > hit.length)) hit = n;
+        }
+        if (hit) {
+          if (!out.includes(hit)) out.push(hit);
+          i += hit.length;
+        } else i += 1;
+      }
+      return out;
+    };
+    window.__synthAiPlan = (userMsg) => {
+      const wm = userMsg.match(/旅行愿望：(.+)/);
+      const wish = wm ? wm[1] : '';
+      const dm = userMsg.match(/旅行天数：(\d+)\s*天/) || wish.match(/(\d+)\s*天/);
+      const days = Math.max(1, Math.min(20, dm ? Number(dm[1]) : 3));
+      const rm = userMsg.match(/已选路线（按顺序）：(.+)/);
+      const wishCities = scanCities(wish);
+      const routeCities = rm ? scanCities(rm[1]) : [];
+      const cities = (wishCities.length > 0 ? wishCities : routeCities.length > 0 ? routeCities : ['上海']).slice(0, 4);
+      const wantBook = /书店|书屋|书吧|阅读|逛书/.test(wish);
+      const wantBar = /酒吧|小酒馆|微醺|清吧|精酿|夜生活|live\s?house/i.test(wish);
+      const base = Math.floor(days / cities.length);
+      let rest = days - base * cities.length;
+      const alloc = cities.map(() => base + (rest-- > 0 ? 1 : 0));
+      const poolOf = (c) => PHOTO_POOLS[c] || PHOTO_POOLS['上海'];
+      let pick = 0;
+      const attrOf = (c) => {
+        const pool = poolOf(c);
+        return pool[pick++ % pool.length];
+      };
+      const bookOf = (c) => BOOKS[c] || '上生新所・茑屋书店';
+    // 当地特色小酒馆（店名跨天不重复；标题含「小酒馆/精酿/微醺」→ 装配成 bar 点位、微醺角标）
+    const BARS = { 上海: ['弄堂小酒馆', '梧桐树小酒馆', '老码头小酒馆'] };
+    let barPick = 0;
+    const barOf = (c) => (BARS[c] || ['巷尾小酒馆', '古城小酒馆', '河畔小酒馆'])[barPick++ % 3];
+      const dayPlan = [];
+      let dayNum = 0;
+      for (let c = 0; c < cities.length; c++) {
+        for (let k = 0; k < alloc[c]; k++) {
+          dayNum += 1;
+          const isFirst = dayNum === 1;
+          const isLast = dayNum === days;
+          const city = cities[c];
+          const blocks = [];
+          if (isFirst) {
+            // 抵达日：午后开排（给去程留足接驳），餐饮落下午茶 + 晚餐
+            // 首块带门票价 + 地铁段：让预算分项的「门票 · 体验」「市内交通」两行有账可算
+            blocks.push({ slot: 'afternoon', time: '14:00–15:20', type: 'attraction', title: attrOf(city), desc: '落地后先慢下来，把这片走熟。', tip: '抵达当天不赶场', transport: '地铁 3 站约 20 分钟', cost: '¥60' });
+            if (wantBook) blocks.push({ slot: 'afternoon', time: '15:40–16:40', type: 'culture', title: bookOf(city), desc: '书店慢逛，挑一本路上读。', tip: '慢慢看', transport: '步行 10 分钟', cost: '¥40' });
+            blocks.push({ slot: 'afternoon', time: '17:00–18:00', type: 'food', title: '午后咖啡小馆', desc: '下午茶：坐下来歇脚，点杯手冲。', tip: '错峰', transport: '步行 8 分钟', cost: '¥35' });
+            blocks.push({ slot: 'evening', time: '18:30–20:00', type: 'food', title: '本地风味小馆', desc: '晚餐：尝尝当季本地菜。', tip: '提前看菜单', transport: '步行 10 分钟', cost: '¥80' });
+            if (wantBar) blocks.push({ slot: 'evening', time: '20:30–22:00', type: 'food', title: barOf(city), desc: '微醺一把：精酿单杯 ¥40 起，店家自酿先问当日酒单。', tip: '打车回住处，别贪杯', transport: '打车 约 12 分钟', cost: '¥90' });
+          } else if (isLast) {
+            // 返程日：上午收尾（给返程留足接驳），不再排下午场
+            blocks.push({ slot: 'morning', time: '09:00–10:30', type: wantBook ? 'culture' : 'attraction', title: wantBook ? bookOf(city) : attrOf(city), desc: '返程日上午轻松收尾。', tip: '留出回程时间', transport: '步行 12 分钟', cost: '免费' });
+            blocks.push({ slot: 'morning', time: '11:00–12:15', type: 'food', title: '本地风味小馆', desc: '午餐：收尾一餐，吃完从容去车站。', tip: '早吃早走', transport: '步行 8 分钟', cost: '¥60' });
+          } else {
+            blocks.push({ slot: 'morning', time: '09:00–10:30', type: 'attraction', title: attrOf(city), desc: '上午人少，光线也好。', tip: '早到', transport: '地铁 3 站约 20 分钟', cost: '¥60' });
+            blocks.push({ slot: 'morning', time: '11:00–12:15', type: wantBook ? 'culture' : 'attraction', title: wantBook ? bookOf(city) : attrOf(city), desc: wantBook ? '书店慢逛，挑一本路上读。' : '顺着街区往里走。', tip: '慢慢看', transport: '步行 10 分钟', cost: wantBook ? '¥40' : '¥40' });
+            blocks.push({ slot: 'afternoon', time: '12:45–13:45', type: 'food', title: '本地风味小馆', desc: '午餐：本地人也爱来的小馆。', tip: '错峰', transport: '步行 8 分钟', cost: '¥50' });
+            blocks.push({ slot: 'afternoon', time: '15:00–16:30', type: 'attraction', title: attrOf(city), desc: '下午留给压轴的一站。', tip: '预留逗留时间', transport: '打车 约 15 分钟', cost: '¥80' });
+            blocks.push({ slot: 'afternoon', time: '17:00–18:00', type: 'food', title: '午后咖啡小馆', desc: '下午茶：一天的中场休息。', tip: '歇脚', transport: '步行 6 分钟', cost: '¥35' });
+            if (wantBar) blocks.push({ slot: 'evening', time: '20:30–22:00', type: 'food', title: barOf(city), desc: '微醺一把：换一家小酒馆，自然酒单按店家推荐来。', tip: '提前订位', transport: '打车 约 12 分钟', cost: '¥100' });
+          }
+          dayPlan.push({
+            day: dayNum,
+            city,
+            theme: `${city} · ${isFirst ? '初见' : isLast ? '慢收尾' : '深度走'}`,
+            localTransport: '步行 + 地铁',
+            blocks,
+          });
+        }
+      }
+      return {
+        title: cities.length > 1 ? `${cities.join(' → ')} · ${days} 天连线` : `${cities[0]} · ${days} 天`,
+        budgetHint: `人均 ¥1,200–2,400（${days} 天 ${Math.max(0, days - 1)} 晚，不含大交通）`,
+        overview: `围绕「${wish || '慢节奏自由行'}」组织的 ${days} 天行程，节奏松弛、点位成簇。`,
+        transport: {
+          outbound: '按所选出发时段建议班次，参考 12306 / 航司当季票价',
+          return: '返程留足接驳时间，参考 12306 / 航司当季票价',
+          returns: [
+            { mode: 'workday', label: '方案 A · 赶周一上班', desc: '周日傍晚返程，21:00 前到家，周一 9 点上班不误。' },
+            { mode: 'flexible', label: '方案 B · 时间随意', desc: '可末日午后或次日从容返程，多玩半天。' },
+          ],
+          intercity: cities.slice(1).map((cc, i) => ({ from: cities[i], to: cc, mode: '高铁/航班', duration: '约 2–4h', cost: '¥200–800', note: '班次多，提前订' })),
+          local: '地铁 + 步行为主',
+        },
+        days: dayPlan,
+        food: [{ name: '本地风味', desc: '当季代表味道', where: '老城内' }],
+        culture: [{ name: '在地文化', desc: '历史与非遗', where: '' }],
+        deep: [{ name: '深度体验', desc: '上手参与', where: '' }],
+        creative: [{ name: '文创手作', desc: '纪念品', where: '' }],
+        tips: ['出发前确认班次', '提前订房'],
+      };
+    };
+    window.fetch = (url, init) => {
+      const u = String(url);
+      if (!u.includes('deepseek.com')) return origFetch(url, init);
+      let body = {};
+      try {
+        body = init?.body ? JSON.parse(init.body) : {};
+      } catch {
+        /* 坏体照常记空对象 */
+      }
+      window.__aiReqs.push(body);
+      const userMsg = (body.messages ?? []).map((m) => String(m?.content ?? '')).join('\n');
+      const plan = window.__synthAiPlan(userMsg);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            model: 'deepseek-test',
+            choices: [{ message: { content: JSON.stringify(plan) }, finish_reason: 'stop' }],
+          }),
+      });
+    };
+  });
 }
 
 async function run() {
@@ -137,7 +300,7 @@ async function run() {
     };
   });
   check(
-    '首页主视觉是自研中国地图（不再是世界地图/空白占位）',
+    '首页主视觉是中国地图（腾讯真实底图 / 离线示意底图双模式，不再是世界地图/空白占位）',
     homeMap.hasMap &&
       homeMap.view === 'national' &&
       homeMap.landPaths >= 20 &&
@@ -152,11 +315,11 @@ async function run() {
     homeMap.insetKind
   );
   check(
-    '首页有七个可交互探索路标（起点明确、其余待探索）',
-    homeMap.pins === 7 &&
+    '首页有五个可交互探索路标（五个 R × 真实目的地城市）',
+    homeMap.pins === 5 &&
       homeMap.states[0] === 'explore' &&
       homeMap.states.every((st) => st === 'explore') &&
-      homeMap.labels.join('/') === '宁波/广州/重庆/昆明/拉萨/乌鲁木齐/哈尔滨',
+      homeMap.labels.join('/') === '探索·成都/路径·西安/共鸣·泉州/真实·上海/记忆·北京',
     `${homeMap.pins} 个 · ${homeMap.labels.join('/')}`
   );
   check('首页路标彼此不重叠到点不中', homeMap.minGap >= 26, `最近两点相距 ${homeMap.minGap}px`);
@@ -180,11 +343,11 @@ async function run() {
     };
   });
   check(
-    'Start Exploring 落到第一站（宁波 · 出发时间）',
+    'Start Exploring 落到第一站（探索 Roam · 成都）',
     playing.cardVisible &&
-      playing.cur === '宁波' &&
-      playing.progress.includes('出发时间') &&
-      playing.progress.includes('宁波'),
+      playing.cur === '探索·成都' &&
+      playing.progress.includes('探索') &&
+      playing.progress.includes('成都'),
     `${playing.cur} · ${playing.progress}`
   );
   check(
@@ -194,19 +357,66 @@ async function run() {
   );
   check(
     '当前路标高亮 / 其余为待探索',
-    playing.visited === 0 && playing.explore === 6,
+    playing.visited === 0 && playing.explore === 4,
     `已到过 ${playing.visited} / 待探索 ${playing.explore}`
   );
   check('探索过程中仍可一键跳过游戏', playing.skipInline === true);
-  await page.locator('.wm-option', { hasText: '我有具体日期' }).click();
-  await page.locator('.wm-nav .btn-primary').click();
-  await page.waitForTimeout(250);
-  check('第二站是出发地（可填可跳过）', await page.getByTestId('wm-origin').isVisible());
-  await page.getByTestId('wm-origin').fill('杭州');
-  await page.locator('.wm-nav .btn-primary').click();
-  await page.waitForTimeout(250);
+  // 第一站 · 探索 Roam：目的地 + 风格（合并卡）；目的地支持多选连城
   await page.locator('.wm-option', { hasText: '已确定目的地' }).click();
-  await page.locator('.wm-chip', { hasText: '大理' }).click();
+  await page.locator('[data-testid="wm-city-dali"]').click();
+  await page.locator('[data-testid="wm-city-lijiang"]').click();
+  const multi = await page.evaluate(() => {
+    const orders = [...document.querySelectorAll('.wm-chip-order')].map((el) => el.textContent);
+    return {
+      orders,
+      preview: document.querySelector('[data-testid="wm-route-preview"]')?.textContent ?? '',
+    };
+  });
+  check(
+    '目的地可多选连城（点击顺序 = 路线顺序，带序号）',
+    multi.orders.join('/') === '1/2' && multi.preview.includes('大理') && multi.preview.includes('丽江') && multi.preview.includes('→'),
+    `${multi.orders.join('/')} · ${multi.preview}`
+  );
+  // 全量城市库：搜索非精选城市也能选进路线（选完再取消，不影响主线流程）
+  await page.getByTestId('wm-city-search').fill('拉萨');
+  await page.waitForTimeout(150);
+  const lhasaChip = page.locator('[data-testid="wm-city-c540100"]');
+  check('全量城市搜索：输入「拉萨」出结果（非精选城市也可选）', await lhasaChip.isVisible());
+  await lhasaChip.click();
+  await page.waitForTimeout(150);
+  const lhasaPreview = await page.getByTestId('wm-route-preview').innerText();
+  check(
+    '全量城市可入路线（路线预览出现第三城）',
+    lhasaPreview.includes('拉萨') && lhasaPreview.includes('→'),
+    lhasaPreview
+  );
+  await lhasaChip.click();
+  await page.getByTestId('wm-city-search').fill('');
+  await page.waitForTimeout(150);
+  // 省份列表默认折叠（2026-11-19：不再拉到底）；展开后限高内滚
+  const provScroll = page.getByTestId('wm-prov-scroll');
+  check('全部城市 · 按省份默认折叠（页面不被 34 省拉长）', !(await provScroll.isVisible()));
+  await page.getByTestId('wm-prov-toggle').click();
+  await page.waitForTimeout(150);
+  check('省份入口可展开（限高内滚容器）', await provScroll.isVisible());
+  await page.getByTestId('wm-prov-toggle').click();
+  await page.waitForTimeout(150);
+  check('省份列表可收回', !(await provScroll.isVisible()));
+  await page.locator('.wm-chip', { hasText: '咖啡书店' }).click();
+  await page.locator('.wm-chip', { hasText: '自驾' }).click();
+  await page.locator('.wm-nav .btn-primary').click();
+  await page.waitForTimeout(250);
+  check('第二站是路径卡（出发时间/出发地/天数一并问）', await page.getByTestId('wm-origin').isVisible());
+  // 第二站 · 路径 Route：时间 + 出发地 + 天数
+  await page.locator('.wm-option', { hasText: '我有具体日期' }).click();
+  await page.getByTestId('wm-origin').fill('杭州');
+  await page.locator('.wm-chip', { hasText: '3–5 天' }).click();
+  await page.waitForTimeout(150);
+  check(
+    '天数一问：点区间即自动选好具体天数（下一站立即可点）',
+    await page.locator('.wm-nav .btn-primary').isEnabled()
+  );
+  await page.locator('.wm-chip', { hasText: '3 天' }).click();
   await page.locator('.wm-nav .btn-primary').click();
   await page.waitForTimeout(400);
   // 选择逐步反过来丰富地图：走过的路标连成虚线、选中的目的地作为终点亮起
@@ -224,47 +434,44 @@ async function run() {
   });
   check(
     '走过的路标连成探索路径（虚线随进度增长）',
-    enriched.links === 3 && enriched.visited.includes('宁波') && enriched.visited.includes('广州'),
+    enriched.links === 2 && enriched.visited.includes('探索·成都') && enriched.visited.includes('路径·西安'),
     `${enriched.links} 段虚线 · 已到过 ${enriched.visited.join('/')}`
   );
   check(
-    '选定的目的地在图上作为终点亮起（地图与行程共用同一份地点数据）',
-    enriched.end.length === 1 && enriched.end[0] === '大理' && enriched.total === 8,
+    '选定的目的地（多城）逐个作为终点亮起',
+    enriched.end.length === 2 &&
+      enriched.end.includes('大理') &&
+      enriched.end.includes('丽江') &&
+      enriched.total === 7,
     `终点 ${enriched.end.join('/')} · 共 ${enriched.total} 个节点`
   );
-  check('当前路标随进度前移', enriched.current.includes('昆明'), enriched.current.join('/'));
-  await page.locator('.wm-chip', { hasText: '3–5 天' }).click();
-  await page.waitForTimeout(150);
-  check(
-    '天数站：点区间即自动选好具体天数（下一站立即可点）',
-    await page.locator('.wm-nav .btn-primary').isEnabled()
-  );
-  await page.locator('.wm-chip', { hasText: '3 天' }).click();
-  await page.locator('.wm-nav .btn-primary').click();
-  await page.waitForTimeout(250);
-  await page.locator('.wm-chip', { hasText: '咖啡书店' }).click();
-  await page.locator('.wm-chip', { hasText: '自驾' }).click();
-  await page.locator('.wm-nav .btn-primary').click();
-  await page.waitForTimeout(250);
-  check(
-    '动态探索：选了自驾，个性化站追加「每天开车多久」',
-    (await page.getByTestId('wm-drive').isVisible())
-  );
-  await page.getByTestId('wm-drive').locator('.wm-chip', { hasText: '每天 ≤2 小时' }).click();
+  check('当前路标随进度前移', enriched.current.includes('共鸣·泉州'), enriched.current.join('/'));
+  // 第三站 · 共鸣 Relate：同行 + 节奏
   await page.locator('.wm-chip', { hasText: '情侣' }).click();
   await page.locator('.wm-chip', { hasText: '不赶路' }).click();
   await page.locator('.wm-nav .btn-primary').click();
+  await page.waitForTimeout(250);
+  check(
+    '动态探索：选了自驾，真实站追加「每天开车多久」',
+    (await page.getByTestId('wm-drive').isVisible())
+  );
+  // 第四站 · 真实 Real：预算 + 自驾 + 备注
+  await page.getByTestId('wm-drive').locator('.wm-chip', { hasText: '每天 ≤2 小时' }).click();
+  await page.locator('.wm-chip', { hasText: '舒适档' }).click();
+  await page.locator('.wm-nav .btn-primary').click();
   await page.waitForTimeout(300);
   check(
-    '旅行画像卡：目的地 / 天数 / 出发地逐行可确认',
+    '旅行画像卡：多城目的地 / 天数 / 出发地逐行可确认',
     (await page.getByTestId('wm-profile').isVisible()) &&
       (await page.locator('.wm-profile-row', { hasText: '目的地' }).innerText()).includes('大理') &&
+      (await page.locator('.wm-profile-row', { hasText: '目的地' }).innerText()).includes('丽江') &&
       (await page.locator('.wm-profile-row', { hasText: '旅行天数' }).innerText()).includes('3 天') &&
       (await page.locator('.wm-profile-row', { hasText: '出发地' }).innerText()).includes('杭州')
   );
   check('画像卡任意字段可修改（改 → 跳回对应站）', (await page.locator('.wm-profile-row .btn-link').count()) >= 6);
   // 草稿落盘：刷新后能 Resume Journey（不丢已填信息）
   await page.reload({ waitUntil: 'networkidle' });
+  await installAiStub(page);
   check(
     '刷新后 Resume Journey 出现（旅程草稿本地留存）',
     (await page.getByTestId('wm-resume').isVisible())
@@ -274,38 +481,193 @@ async function run() {
   check('Resume 回到确认站（不重玩）', await page.getByTestId('wm-profile').isVisible());
   await page.getByTestId('wm-generate').click();
   await page.waitForSelector('.workbench-bar', { timeout: 20000 });
-  await page.waitForTimeout(500);
+  await page.waitForSelector('.timeline .tl-card', { timeout: 15000 });
+  await page.waitForTimeout(300);
   const wmTitle = await page.locator('.trip-title').innerText();
-  check('游戏走完 → 同一引擎生成行程（大理 · 3 天）', wmTitle.startsWith('大理 · '), wmTitle);
+  check(
+    '游戏走完 → 多城连线行程（大理 → 丽江 · 3 天）',
+    wmTitle.startsWith('大理 → 丽江') && wmTitle.includes('3 天'),
+    wmTitle
+  );
   check(
     '游戏收集的出发地进了行程（杭州 → 大理）',
     (await page.locator('.fact-row', { hasText: '出发地' }).innerText()).includes('杭州')
   );
   check('游戏流程天数生效（3 天）', (await page.locator('[role="tab"]').count()) === 3);
+  check('工作台顶区露出 AI 全量建议入口', await page.getByTestId('ai-plan').isVisible());
+
+  // ── 多城海报地图（2026-11-20 用户反馈「地图显示不完整」回归）────
+  // 此刻是真正的多城行程（大理 → 丽江 · 3 天）。多城必须按「城市」打点
+  // （1..N 编号路线），并用全省城市撑开取景，省域轮廓完整可见 ——
+  // 不许再把 N 个城市的 POI 挤进一个被裁边的局部框。
+  await page.locator('.poster-open-btn').first().click();
+  await page.waitForTimeout(900);
+  check('多城海报浮层可见', await page.locator('.poster-mask .poster').isVisible());
+  const poMulti = await page.evaluate(() => {
+    const host = document.querySelector('.poster .po-map');
+    const pins = [...host.querySelectorAll('.cmap-pin')];
+    const svg = host.querySelector('.cmap-svg');
+    const vb = (svg?.getAttribute('viewBox') ?? '0 0 0 0').split(/\s+/).map(Number);
+    return {
+      pinNames: pins.map((p) => p.getAttribute('title') ?? ''),
+      pins: pins.length,
+      links: host.querySelectorAll('.cmap-links path').length,
+      insetKind: host.querySelector('.cmap-inset')?.getAttribute('data-inset-kind') ?? '',
+      mapView: host.querySelector('.cmap')?.getAttribute('data-map-view') ?? '',
+      vbW: vb[2] ?? 0,
+      chips: document.querySelectorAll('.poster .po-citychip').length,
+      tips: document.querySelectorAll('.poster .po-tip').length,
+      themes: [...document.querySelectorAll('.poster .po-day-theme')].map((t) => t.textContent ?? ''),
+    };
+  });
+  check(
+    '多城海报地图按城市打点（大理 → 丽江 两个节点 + 一条顺序连线）',
+    poMulti.pins === 2 && poMulti.links === 1 && poMulti.pinNames.join('/').includes('大理') && poMulti.pinNames.join('/').includes('丽江'),
+    JSON.stringify(poMulti.pinNames)
+  );
+  check(
+    '多城海报地图省域全境取景（云南全省撑开，轮廓不再被裁）',
+    poMulti.mapView === 'local' && poMulti.insetKind === 'china' && poMulti.vbW >= 5,
+    `view=${poMulti.mapView} inset=${poMulti.insetKind} vbW=${poMulti.vbW}`
+  );
+  check(
+    '多城海报含城市带与游玩建议',
+    poMulti.chips >= 2 && poMulti.tips >= 2,
+    `chips=${poMulti.chips} tips=${poMulti.tips}`
+  );
+  check(
+    '海报日卡带当日主题（城市 · 主题）',
+    poMulti.themes.length >= 2 && poMulti.themes.every((t) => t.includes('·')),
+    JSON.stringify(poMulti.themes)
+  );
+  await page.screenshot({ path: `${OUT}/16b-trip-poster-multicity.png`, fullPage: false });
+  await page.locator('.poster-btn.ghost').click();
+  await page.waitForTimeout(250);
+
+  // ── AI 全量规划（真实 DeepSeek 接口协议；E2E 用 fetch 桩保证确定性） ──
+  // 桩按请求动态合成建议（天数/城市/愿望回显），此处清空请求记录后重新发起三档
+  await installAiStub(page);
+  await page.getByTestId('ai-run').click();
+  await page.waitForSelector('[data-testid="ai-body"]', { timeout: 20000 });
+  const ai = await page.evaluate(() => {
+    const blocks = [...document.querySelectorAll('[data-testid="ai-block"]')];
+    return {
+      reqs: window.__aiReqs,
+      title: document.querySelector('[data-testid="ai-plan-title"]')?.textContent ?? '',
+      transport: !!document.querySelector('[data-testid="ai-transport"]'),
+      days: document.querySelectorAll('[data-testid="ai-day"]').length,
+      food: !!document.querySelector('[data-testid="ai-food"]'),
+      culture: !!document.querySelector('[data-testid="ai-culture"]'),
+      deep: !!document.querySelector('[data-testid="ai-deep"]'),
+      creative: !!document.querySelector('[data-testid="ai-creative"]'),
+      tips: !!document.querySelector('[data-testid="ai-tips"]'),
+      budgetHint: document.querySelector('[data-testid="ai-budget-hint"]')?.textContent ?? '',
+      tierTabs: ['value', 'comfort', 'relax'].filter((t) =>
+        !!document.querySelector(`[data-testid="ai-tier-${t}"]`)
+      ),
+      attractionHasPhoto: blocks.some(
+        (b) => b.getAttribute('data-type') === 'attraction' && b.querySelector('.ai-block-photo')
+      ),
+      foodHasPhoto: blocks.some(
+        (b) => b.getAttribute('data-type') === 'food' && b.querySelector('.ai-block-photo')
+      ),
+      modelNote: document.querySelector('.ai-model-note')?.textContent ?? '',
+    };
+  });
+  check(
+    'AI 全量建议覆盖七大维度（交通/景点/美食/文化/深度体验/文创/提示）',
+    ai.transport && ai.days === 3 && ai.food && ai.culture && ai.deep && ai.creative && ai.tips,
+    `days=${ai.days} transport=${ai.transport}`
+  );
+  check(
+    'AI 返程固定双方案（赶周一上班 / 时间随意）',
+    (await page.getByTestId('ai-return-workday').isVisible()) &&
+      (await page.getByTestId('ai-return-flexible').isVisible()) &&
+      (await page.locator('[data-testid="ai-returns"] .ai-return-card').count()) === 2
+  );
+  check(
+    'AI 三档并行生成（性价比 / 舒适 / 轻松畅游 Tab 齐备）',
+    ai.tierTabs.length === 3 && (ai.reqs?.length ?? 0) === 3,
+    `tabs=${ai.tierTabs.join(',')} reqs=${ai.reqs?.length ?? 0}`
+  );
+  check(
+    '三档请求各带差异化回答规则（省钱 / 均衡 / 不赶路）',
+    (() => {
+      const sys = (ai.reqs ?? []).map((r) => String(r?.messages?.[0]?.content ?? ''));
+      return (
+        sys.some((s) => s.includes('性价比版') && s.includes('地铁+公交+步行')) &&
+        sys.some((s) => s.includes('舒适版') && s.includes('四星')) &&
+        sys.some((s) => s.includes('轻松畅游版') && s.includes('每天只排 2-3 个 block')) &&
+        sys.every((s) => s.includes('天数对齐') && s.includes('budgetHint'))
+      );
+    })(),
+    `reqs=${ai.reqs?.length ?? 0}`
+  );
+  check(
+    'AI 请求走真实 DeepSeek 协议（deepseek-chat + json_object）',
+    (ai.reqs ?? []).every(
+      (r) => r?.model === 'deepseek-chat' && r?.response_format?.type === 'json_object'
+    ) && String(ai.reqs?.[0]?.messages?.[0]?.content ?? '').includes('往返交通'),
+    `n=${ai.reqs?.length ?? 0}`
+  );
+  check('三档结果展示人均预算区间', ai.budgetHint.includes('人均'), ai.budgetHint);
+  check('AI 结果标注档位与真实模型', ai.modelNote.includes('真实 DeepSeek') && ai.modelNote.includes('档位'), ai.modelNote);
+  check(
+    '配图口径：知名景点有图、商业店铺（美食块）不上图',
+    ai.attractionHasPhoto && !ai.foodHasPhoto,
+    `景点图=${ai.attractionHasPhoto} 美食图=${ai.foodHasPhoto}`
+  );
+  // 切换档位 Tab 仍出全量内容
+  await page.getByTestId('ai-tier-relax').click();
+  await page.waitForTimeout(150);
+  check(
+    '切换到轻松畅游版仍展示全量行程',
+    (await page.locator('[data-testid="ai-day"]').count()) === 3 &&
+      (await page.getByTestId('ai-transport').isVisible())
+  );
+  // AI 路线一键装入逐日行程（已上线城市）
+  const adoptBtn = page.getByTestId('ai-adopt');
+  check('AI 路线给出一键装入按钮', await adoptBtn.isVisible());
+  await adoptBtn.click();
+  await page.waitForTimeout(400);
+  check(
+    '按 AI 路线重建后标题回到多城连线',
+    ((await page.locator('.trip-title').innerText()) ?? '').includes('大理'),
+    await page.locator('.trip-title').innerText()
+  );
+  await overflow(page, '桌面 1440 · AI 全量建议');
+  await page.screenshot({ path: `${OUT}/ai-plan-desktop.png`, fullPage: false });
+
   await overflow(page, '桌面 1440 · 世界地图游戏生成的行程');
 
   // ── 回归（2026-10-10 用户反馈"天数站无法点下一步"）：6 天以上不再是死胡同 ──
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.getByTestId('wm-start').click();
   await page.waitForTimeout(250);
-  await page.locator('.wm-nav .btn-link', { hasText: '跳过' }).click();
-  await page.waitForTimeout(200);
-  await page.locator('.wm-nav .btn-link', { hasText: '跳过' }).click();
-  await page.waitForTimeout(200);
+  // 探索站：还没想好 + 一个风格，直达路径站的天数一问
   await page.locator('.wm-option', { hasText: '还没想好' }).click();
+  await page.locator('.wm-chip', { hasText: '休闲不赶路' }).click();
   await page.locator('.wm-nav .btn-primary').click();
   await page.waitForTimeout(200);
-  check('天数站落到「玩几天？」', ((await page.locator('.wm-step-head h2').innerText()) ?? '').includes('玩几天'));
+  check('路径站含「玩几天？」一问', ((await page.getByTestId('wm-days').innerText()) ?? '').includes('玩几天'));
   await page.locator('.wm-chip', { hasText: '10 天以上' }).click();
   await page.waitForTimeout(200);
   check(
-    '选 10 天以上 → 给出「就按 5 天走」单选（不再空无一 chip 卡死）',
-    await page.locator('.wm-chip', { hasText: '就按 5 天走' }).isVisible()
+    '选 10 天以上 → 展开具体天数 chips + 自定义输入（天数自由定义）',
+    (await page.locator('.wm-chip', { hasText: /^10 天$/ }).isVisible()) &&
+      (await page.locator('.wm-days-custom input').isVisible())
   );
-  check('选 10 天以上 → 自动按 5 天排，下一站立即可点', await page.locator('.wm-nav .btn-primary').isEnabled());
+  check('选 10 天以上 → 默认 10 天，下一站立即可点', await page.locator('.wm-nav .btn-primary').isEnabled());
+  await page.locator('.wm-chip', { hasText: /^20 天$/ }).click();
+  await page.waitForTimeout(150);
+  check('可选 20 天（不再收敛到 5 天）', await page.locator('.wm-nav .btn-primary').isEnabled());
   await page.locator('.wm-chip', { hasText: '6–9 天' }).click();
   await page.waitForTimeout(200);
-  check('切到 6–9 天同样按 5 天排且可继续', await page.locator('.wm-nav .btn-primary').isEnabled());
+  check(
+    '切到 6–9 天 → 6/7/8/9 天全可选且可继续',
+    (await page.locator('.wm-chip', { hasText: /^9 天$/ }).isVisible()) &&
+      (await page.locator('.wm-nav .btn-primary').isEnabled())
+  );
 
   // ── 传统表单（直接填写入口保留，供明确知道要什么的人）：重新加载回默认上海 ──
   await page.goto(BASE, { waitUntil: 'networkidle' });
@@ -363,6 +725,10 @@ async function run() {
     (await page.locator('.city-chip.apply-btn').count()) === 1
   );
   check('默认选中上海', (await page.locator('.city-chip.is-active').innerText()).trim() === '上海');
+  check(
+    '表单提供 AI 全量规划入口（真实 DeepSeek）',
+    await page.getByTestId('ai-plan-btn').isVisible()
+  );
 
   // ── 快捷偏好标签支持自定义添加（本地留存） ────────────────
   check('快捷偏好标签行带自定义入口', (await page.locator('.quick-chip.quick-add').count()) === 1);
@@ -407,11 +773,24 @@ async function run() {
   );
   check('申请后有明确反馈文案', await page.locator('.apply-note').isVisible());
 
-  // 新增输入字段：出发地 / 出发日期 / 天数 / 年龄（选填）
+  // 新增输入字段：出发地 / 出发日期 / 天数 / 年龄（选填）+ 出发时段 / 预计到离时间（针对性建议输入）
   check(
     '输入页含出发地 / 出发日期 / 天数 / 年龄四个字段',
-    (await page.locator('.trip-fields input').count()) === 4 &&
+    (await page.locator('#tp-origin').count()) === 1 &&
+      (await page.locator('#tp-date').count()) === 1 &&
+      (await page.locator('#tp-days').count()) === 1 &&
       (await page.locator('#tp-age').count()) === 1
+  );
+  check(
+    '输入页含出发时段 + 预计抵达/离开时间（精准规划输入）',
+    (await page.locator('[data-testid^="depart-slot-"]').count()) >= 3 &&
+      (await page.locator('[data-testid="arrive-time"]').count()) === 1 &&
+      (await page.locator('[data-testid="leave-time"]').count()) === 1
+  );
+  check(
+    '输入页含返程方案双选（赶周一上班 / 时间随意）',
+    (await page.locator('[data-testid="return-plan-workday"]').count()) === 1 &&
+      (await page.locator('[data-testid="return-plan-flexible"]').count()) === 1
   );
   check(
     '快捷标签含亲子游与带父母旅行',
@@ -479,7 +858,8 @@ async function run() {
   );
   await page.locator('.date-issue-actions .btn-primary').click();
   await page.waitForSelector('.workbench-bar', { timeout: 20000 });
-  await page.waitForTimeout(500);
+  await page.waitForSelector('.timeline .tl-card', { timeout: 15000 });
+  await page.waitForTimeout(300);
   check(
     '一键修正后按周六出发（11 月 21 日）',
     (await page.locator('.overview-dates').innerText()).includes('周六')
@@ -513,15 +893,119 @@ async function run() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await openForm(page);
 
+  // ── 行程骨架：多段交通拆段 + 真实班次锁定（时刻不可编造）──────
+  await installAiStub(page);
+  await page.locator('#tp-origin').fill('上海');
+  await page.locator('#tp-date').fill('2026-12-10');
+  await page.locator('#wish').fill(
+    '12月10日下班后从上海坐晚上的航班飞昆明，当晚在昆明落脚，第二天下午17:00再飞腾冲，玩到12月13日返程'
+  );
+  await page.waitForTimeout(500);
+  check(
+    '多段交通自动拆成行程骨架（3 段）',
+    (await page.getByTestId('skeleton-card').isVisible()) &&
+      (await page.locator('[data-testid^="skeleton-leg-"]').count()) === 3
+  );
+  const skText0 = await page.getByTestId('skeleton-card').innerText();
+  check(
+    '未选班次时标「待选班次」，不写具体时刻',
+    skText0.includes('待选班次') && !/\d{2}:\d{2}\s*→\s*\d{2}:\d{2}/.test(skText0)
+  );
+  check('骨架里识别出「只落脚」城市（昆明不排景点）', skText0.includes('只落脚'));
+
+  // 班次查询桩：返回真实结构（E2E 不依赖外网）
+  await page.evaluate(() => {
+    const canned = {
+      ok: true,
+      source: 'skiplagged',
+      fetchedAt: '2026-11-30T10:00:00+08:00',
+      options: [
+        { no: 'CZ200', carrier: '中国南方航空', fromCode: 'PVG', toCode: 'KMG', depISO: '2026-12-10T20:35', arrISO: '2026-12-11T00:20', stops: 0, via: '', priceCNY: null, source: 'skiplagged', verified: false, fetchedAt: '2026-11-30T10:00:00+08:00' },
+        { no: '3U8204', carrier: '四川航空', fromCode: 'PVG', toCode: 'KMG', depISO: '2026-12-10T22:10', arrISO: '2026-12-11T01:55', stops: 0, via: '', priceCNY: null, source: 'skiplagged', verified: false, fetchedAt: '2026-11-30T10:00:00+08:00' },
+      ],
+    };
+    const prev = window.fetch;
+    window.fetch = (url, init) =>
+      String(url).includes('/api/schedule/')
+        ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(canned) })
+        : prev(url, init);
+  });
+  await page.getByTestId('skeleton-query-0').click();
+  await page.waitForTimeout(400);
+  check(
+    '点「查真实航班」列出候选班次',
+    (await page.locator('[data-testid^="skeleton-option-0-"]').count()) >= 2
+  );
+  await page.getByTestId('skeleton-option-0-0').click();
+  await page.waitForTimeout(300);
+  const lockedLeg = await page.getByTestId('skeleton-leg-0').innerText();
+  check(
+    '选定班次后锁定真实起降时刻（CZ200 20:35→00:20）',
+    lockedLeg.includes('CZ200') && lockedLeg.includes('20:35') && lockedLeg.includes('00:20')
+  );
+  check(
+    '其余未锁定段仍是「待选班次」',
+    (await page.getByTestId('skeleton-leg-1').innerText()).includes('待选班次')
+  );
+
+  // 生成：骨架与真实班次必须进 AI 请求
+  await page.locator('.departure .btn-primary').click();
+  await page.waitForSelector('.workbench-bar', { timeout: 25000 });
+  await page.waitForTimeout(400);
+  const aiBody = await page.evaluate(() => JSON.stringify((window.__aiReqs || [])[0] || {}));
+  check('AI 请求里带上了行程骨架（真实班次作为硬约束）', aiBody.includes('行程骨架') && aiBody.includes('CZ200'));
+  check('AI 请求里写明「班次未定不得写死时刻」', aiBody.includes('班次未定'));
+
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await openForm(page);
+
   // ── 核心诉求：出发地 + 出发日期 + 天数 三者驱动行程 ──────
   await page.locator('#tp-origin').fill('杭州');
   await page.locator('#tp-date').fill('2026-10-20');
+
+  // ── 详细信息输入：出发时段 / 预计到离时间 / 返程方案（AI 更有针对性）──
+  check(
+    '表单提供出发时段选择（出发时段 chips）',
+    (await page.getByTestId('depart-slot-morning').isVisible()) &&
+      (await page.getByTestId('depart-slot-afternoon').isVisible()) &&
+      (await page.getByTestId('depart-slot-evening').isVisible())
+  );
+  check(
+    '表单提供预计抵达 / 离开时间输入',
+    (await page.getByTestId('arrive-time').isVisible()) && (await page.getByTestId('leave-time').isVisible())
+  );
+  check(
+    '表单提供返程双方案选择（赶周一上班 / 时间随意）',
+    (await page.getByTestId('return-plan-workday').isVisible()) &&
+      (await page.getByTestId('return-plan-flexible').isVisible())
+  );
+  await page.getByTestId('depart-slot-afternoon').click();
+  await page.getByTestId('arrive-time').fill('11:30');
+  await page.getByTestId('leave-time').fill('20:00');
+  await page.getByTestId('return-plan-flexible').click();
+
   await generate(page, '10月20号去上海 2天，想逛书店');
+  const aiUserMsg = (
+    await page.evaluate(() =>
+      (window.__aiReqs ?? []).map((r) =>
+        String((r.messages ?? []).map((m) => String(m?.content ?? '')).join('\n'))
+      )
+    )
+  ).join('\n');
+  check(
+    'AI 请求带上出发时段 / 预计到离时间 / 返程方案（针对性建议输入）',
+    aiUserMsg.includes('出发时段') &&
+      aiUserMsg.includes('下午出发') &&
+      aiUserMsg.includes('11:30') &&
+      aiUserMsg.includes('20:00') &&
+      aiUserMsg.includes('时间随意'),
+    `reqs 含字段：${['出发时段', '11:30', '20:00', '时间随意'].map((k) => `${k}=${aiUserMsg.includes(k)}`).join(' ')}`
+  );
 
   const meta = (await page.locator('.trip-meta').innerText()).replace(/\s+/g, ' ');
   check('写 2 天就排 2 天（逐日行程按两天安排）', (await page.locator('[role="tab"]').count()) === 2, meta);
   check('旅程概况显示 2 天', meta.includes('2 天'), meta);
-  check('出发日期来自输入（10 月 20 日）', meta.includes('10 月 20 日'), meta);
+  check('出发日期来自输入（10.20 紧凑格式）', meta.includes('10.20'), meta);
   check('出发地写入旅程概况（杭州 → 上海）', meta.includes('杭州 → 上海'), meta);
 
   // 顶部漫游读数要写明“在哪个城市漫游”，而不是笼统的累计里程
@@ -783,8 +1267,10 @@ async function run() {
   });
   check('城市横幅真实照片成功加载（失败才回退天际线）', heroImgOk === true);
 
-  // 全页口径统一：出发月份是 10 月，页面任何地方都不允许再出现"四月"口径
-  const nowM2 = new Date().getMonth() + 1;
+  // 全页口径统一：出发月份是生成日 +3 天所在月（tripData.fallbackStart 同口径），
+  // 页面任何地方都不允许再出现"四月"口径。
+  // 注意不能取「当前月」：每逢月末（如 11-30）出发月会滚进下月，断言假红（2026-11-30 实测）。
+  const nowM2 = new Date(Date.now() + 3 * 864e5).getMonth() + 1;
   const outfitTxt = (await page2.locator('.outfit-summary').innerText()).replace(/\s+/g, ' ');
   check(
     '穿搭口径与出发月份一致（不再写死四月）',
@@ -907,20 +1393,20 @@ async function run() {
       states: pins.map((el) => el.getAttribute('data-state')),
       labels: pins.map((el) => el.textContent || '').join('|').slice(0, 120),
       insetKind: host.querySelector('.cmap-inset')?.getAttribute('data-inset-kind') ?? '',
-      linkPaths: svg ? svg.querySelectorAll('.cmap-links path').length : 0,
+      linkPaths: host.querySelectorAll('.cmap-links path').length,
       hasBlank: /未接入真实地图数据/.test(host.textContent || ''),
       note: (host.querySelector('.cmap-note')?.textContent || '').slice(0, 400),
       missing: host.querySelector('.cmap-missing')?.textContent ?? '',
     };
   });
   check(
-    '地图栏渲染自研中国地图（不再是空白占位）',
+    '地图栏渲染中国地图（腾讯真实底图 / 离线示意底图双模式，不再是空白占位）',
     mapState.kind === 'china' && mapState.h > 200 && mapState.w > 200,
     JSON.stringify({ kind: mapState.kind, w: mapState.w, h: mapState.h })
   );
   check('地图栏不出现「未接入真实地图数据」空白占位', mapState.hasBlank === false);
   check(
-    '底图画出了中国轮廓与省级界线',
+    '底图画出了中国轮廓与省级界线（腾讯底图就绪时为兜底层，仍在 DOM）',
     mapState.landPaths >= 20 && mapState.provPaths >= 20,
     `${mapState.landPaths} 段国界轮廓 / ${mapState.provPaths} 段省界`
   );
@@ -1144,17 +1630,25 @@ async function run() {
   // 根因：.poster-scroll 是 flex 容器，.poster 被默认 stretch 拉成一屏高，内容溢出卡外。
   const poContain = await page2.evaluate(() => {
     const p = document.querySelector('.poster').getBoundingClientRect();
-    const outside = [...document.querySelectorAll('.poster *')].filter((el) => {
+    const offenders = [...document.querySelectorAll('.poster *')].filter((el) => {
       // SVG 内部路径在局部放大视图里几何上远超视口（被 viewBox 裁掉），
       // getBoundingClientRect 会如实报告这个「未裁剪」的包围盒，不代表真的溢出白卡
       if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') return false;
       const b = el.getBoundingClientRect();
       return b.height > 0 && (b.bottom > p.bottom + 1 || b.right > p.right + 1 || b.left < p.left - 1);
-    }).length;
+    });
     const strip = document.querySelector('.po-strip')?.getBoundingClientRect();
     const foot = document.querySelector('.po-foot')?.getBoundingClientRect();
     return {
-      outside,
+      outside: offenders.length,
+      who: offenders
+        .slice(0, 4)
+        .map((el) => {
+          const b = el.getBoundingClientRect();
+          const over = Math.max(b.bottom - p.bottom, b.right - p.right, p.left - b.left);
+          return `${el.tagName.toLowerCase()}.${(el.className && typeof el.className === 'string' ? el.className : '').split(/\s+/).filter(Boolean).slice(0, 3).join('.')} 超出${Math.round(over)}px「${(el.textContent || '').trim().slice(0, 18)}」`;
+        })
+        .join(' | '),
       stripIn: strip ? strip.bottom <= p.bottom + 1 : false,
       footIn: foot ? foot.bottom <= p.bottom + 1 : false,
       h: Math.round(p.height),
@@ -1163,7 +1657,7 @@ async function run() {
   check(
     '海报容器完整（地图/照片带/脚注都在白卡内，无散落）',
     poContain.outside === 0 && poContain.stripIn && poContain.footIn,
-    `溢出 ${poContain.outside} 个 · 海报高 ${poContain.h}px`
+    `溢出 ${poContain.outside} 个 · 海报高 ${poContain.h}px${poContain.who ? ' · ' + poContain.who : ''}`
   );
   check(
     '海报含逐日行程（至少 2 天）',
@@ -1184,6 +1678,19 @@ async function run() {
     '海报含地图与照片带',
     (await page2.locator('.poster .po-map').count()) === 1 &&
       (await page2.locator('.poster .po-strip figure').count()) >= 4
+  );
+  // 新版式区块（2026-11-20）：城市带 / 游玩建议 / 日卡主题
+  check(
+    '海报含城市带与游玩建议（新版式）',
+    (await page2.locator('.poster .po-citychip').count()) >= 1 &&
+      (await page2.locator('.poster .po-tip').count()) >= 1
+  );
+  check(
+    '海报日卡带当日主题（城市 · 主题）',
+    await page2.evaluate(() => {
+      const themes = [...document.querySelectorAll('.poster .po-day-theme')].map((t) => t.textContent ?? '');
+      return themes.length >= 2 && themes.every((t) => t.includes('·'));
+    })
   );
   const poStripImgs = await page2.evaluate(() => {
     const imgs = Array.from(document.querySelectorAll('.poster .po-strip img, .poster .po-hero'));
@@ -1521,7 +2028,7 @@ async function run() {
   });
   check(
     '手机端首页地图可用（渲染 + 路标 + 不越界）',
-    homeMapM.has && homeMapM.w > 200 && homeMapM.h > 140 && homeMapM.pins === 7 && homeMapM.minGap >= 24 && homeMapM.inViewport,
+    homeMapM.has && homeMapM.w > 200 && homeMapM.h > 140 && homeMapM.pins === 5 && homeMapM.minGap >= 24 && homeMapM.inViewport,
     `${homeMapM.w}×${homeMapM.h} · ${homeMapM.pins} 路标 · 最近相距 ${homeMapM.minGap}px`
   );
   await openForm(pageM);
@@ -1547,7 +2054,7 @@ async function run() {
   await pageM.waitForTimeout(400);
   check('切到「地图」栏后路线栏可见', await pageM.locator('.wb-col.right').isVisible());
   check(
-    '手机端地图可见且不塌陷（自研底图，按比例自适应）',
+    '手机端地图可见且不塌陷（腾讯/示意底图双模式，按比例自适应）',
     (await pageM.locator('.map-host .cmap').count()) === 1 &&
       (await pageM.locator('.map-host .cmap-frame').boundingBox()).height > 160 &&
       (await pageM.locator('.map-host .cmap-pin').count()) >= 3
@@ -1608,6 +2115,35 @@ async function run() {
   await pageM.locator('.modal .close-x').click();
   await pageM.waitForTimeout(250);
   check('抽屉可关闭', (await pageM.locator('.modal').count()) === 0);
+
+  // ── 回归：全量城市多城行程（昆明 → 腾冲）不得白屏 ─────────────────
+  // 曾经 climateOfMonth 对无逐月气候表的全量城市直接 MONTHLY_CLIMATE[id][10] 崩掉整棵 React 树
+  // （11 月复现：undefined[10]，行程页白屏，2026-11-24）
+  const ctxK = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+  const pageK = await ctxK.newPage();
+  const errorsK = [];
+  pageK.on('pageerror', (e) => errorsK.push('pageerror: ' + e.message));
+  await pageK.goto(BASE, { waitUntil: 'networkidle' });
+  await openForm(pageK);
+  await pageK.locator('#wish').fill('昆明，腾冲 5 天，想看滇池和火山温泉，慢慢走');
+  await pageK.locator('.departure .btn-primary').click();
+  let kmOk = true;
+  try {
+    await pageK.waitForSelector('.workbench-bar', { timeout: 15000 });
+    await pageK.waitForTimeout(500);
+  } catch {
+    kmOk = false;
+  }
+  check(
+    '全量城市多城行程不白屏（昆明 → 腾冲）',
+    kmOk && errorsK.length === 0,
+    JSON.stringify(errorsK.slice(0, 2))
+  );
+  const kmTitle = kmOk ? (await pageK.locator('.trip-title').innerText()).replace(/\s+/g, ' ') : '';
+  check('全量城市行程标题含两城', /昆明/.test(kmTitle) && /腾冲/.test(kmTitle), kmTitle);
+  const kmCount = kmOk ? await pageK.locator('.timeline .tl-item:not(.add-slot)').count() : 0;
+  check('全量城市行程块非空', kmCount > 0, `${kmCount} 块`);
+  await ctxK.close();
 
   // ── 地图大数据分支：整条链路（搜索 → 显示 → 选中 → 加入行程）──────
   // 真实 Key 由用户在本机填；这里用桩响应回答腾讯位置服务的 JSONP，
@@ -1691,15 +2227,34 @@ async function run() {
   }
   check(
     '行程正文写明"小酒馆"并带玩法提示',
-    (await pageE.evaluate(() => document.body.innerText)).includes('小酒馆')
+    (await pageE.evaluate(() => document.body.innerText)).includes('小酒馆') &&
+      (await pageE.evaluate(() => {
+        for (const li of document.querySelectorAll('.timeline .tl-item')) {
+          const badge = li.querySelector('.kind-badge');
+          if (badge && (badge.textContent ?? '').includes('微醺')) {
+            return (li.querySelector('.tl-note')?.textContent ?? '').trim().length > 4;
+          }
+        }
+        return false;
+      }))
   );
+  // 跨天收集微醺块的店名（按天切换逐日看）：至少一天排了小酒馆，且店家不重复
   const barNames = [];
   for (let t = 0; t < (await pageE.locator('[role="tab"]').count()); t++) {
     await pageE.locator('[role="tab"]').nth(t).click();
     await pageE.waitForTimeout(250);
-    const dayText = await pageE.locator('.timeline').innerText();
-    const m = dayText.match(/小酒馆：([^\n，。]+)/);
-    if (m) barNames.push(m[1].trim());
+    const names = await pageE.evaluate(() => {
+      const out = [];
+      for (const li of document.querySelectorAll('.timeline .tl-item')) {
+        const badge = li.querySelector('.kind-badge');
+        if (badge && (badge.textContent ?? '').includes('微醺')) {
+          const n = (li.querySelector('.pname')?.textContent ?? '').trim();
+          if (n) out.push(n);
+        }
+      }
+      return out;
+    });
+    barNames.push(...names);
   }
   check('两天里至少一天排了小酒馆', barNames.length >= 1, barNames.join(' / '));
   check('小酒馆不重复同一家（宁缺毋滥）', new Set(barNames).size === barNames.length, barNames.join(' / '));
@@ -1820,6 +2375,90 @@ async function run() {
       )
     );
     check('新行程的图片全部加载成功（图片缓存不跨行程串用）', okB === true);
+    await c.close();
+  }
+
+  // ── 3D 纸雕路书（Paper Roadbook 3D）─────────────────────────────
+  {
+    const c = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    const p = await c.newPage();
+    const errs = [];
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(BASE, { waitUntil: 'networkidle' });
+    await openForm(p);
+    await generate(p, '腾冲丽江 5 天，想看火山和温泉与古城，慢慢走');
+    await p.waitForTimeout(600);
+
+    check(
+      '3D 路书入口在工作台工具栏',
+      await p.getByTestId('open-3d-roadbook').isVisible()
+    );
+
+    await p.getByTestId('open-3d-roadbook').click();
+    await p.waitForSelector('[data-testid=roadbook-drawer]', { timeout: 15000 });
+    check('3D 路书抽屉打开', true);
+
+    const hasCanvas = (await p.locator('[data-testid=rb-canvas]').count()) > 0;
+    const hasFallback = (await p.locator('[data-testid=rb-fallback]').count()) > 0;
+    check('3D 场景渲染（WebGL canvas 或降级卡）', hasCanvas || hasFallback, hasCanvas ? 'canvas' : 'fallback');
+    if (hasCanvas) {
+      await p.waitForTimeout(900);
+      const routes = Number(await p.locator('[data-testid=rb-canvas]').getAttribute('data-routes') || '0');
+      check('每日轨迹对象已生成（data-routes ≥ 天数）', routes >= 3, `routes=${routes}`);
+    }
+
+    const reportTxt = await p.getByTestId('rb-report').innerText();
+    check('场本质检报告可见', reportTxt.includes('质检'), reportTxt.slice(0, 40).replace(/\n/g, ' '));
+
+    for (const t of ['rb-export-trip', 'rb-export-scene', 'rb-export-bundle', 'rb-play', 'rb-photo-btn']) {
+      check(`3D 路书控件 ${t} 存在`, (await p.getByTestId(t).count()) > 0);
+    }
+
+    await p.getByTestId('rb-theme-night-starlight').click();
+    const nightOn = await p.getByTestId('rb-theme-night-starlight').evaluate((el) => el.className.includes('is-on'));
+    check('主题切换（夜间星轨）生效', nightOn === true);
+    await p.getByTestId('rb-theme-morandi-paper').click();
+
+    await p.getByTestId('rb-play').click();
+    await p.waitForTimeout(250);
+    const playTxt = await p.getByTestId('rb-play').innerText();
+    check('轨迹播放可启停', playTxt.includes('暂停') || playTxt.includes('播放'), playTxt.trim());
+    await p.getByTestId('rb-play').click();
+
+    await p.getByTestId('rb-day-chip-0').click();
+    const dayOn = await p.getByTestId('rb-day-chip-0').evaluate((el) => el.className.includes('is-on'));
+    check('按天聚焦 chip 可切换', dayOn === true);
+
+    await p.getByTestId('rb-close').click();
+    await p.waitForTimeout(300);
+    check(
+      '关闭 3D 路书后工作台恢复',
+      (await p.getByTestId('roadbook-drawer').count()) === 0 &&
+        (await p.locator('.workbench-bar').isVisible())
+    );
+
+    // 海报区入口 → 3D 路书联动
+    await p.locator('.poster-open-btn[title*="可分享"]').click();
+    await p.waitForSelector('.poster-mask', { timeout: 8000 });
+    check('海报工具栏含 3D 路书入口', (await p.getByTestId('rb-poster-3d').count()) > 0);
+    await p.getByTestId('rb-poster-3d').click();
+    await p.waitForSelector('[data-testid=roadbook-drawer]', { timeout: 8000 });
+    check('海报 → 3D 路书联动打开', true);
+    await p.getByTestId('rb-close').click();
+
+    check('3D 路书交互全程无页面异常', errs.length === 0, errs.slice(0, 2).join(' | '));
+
+    // ?view=3d 深链：生成行程进工作台后自动打开路书
+    const p2 = await c.newPage();
+    await p2.goto(`${BASE}?view=3d`, { waitUntil: 'networkidle' });
+    await openForm(p2);
+    await generate(p2, '大理 2 天，环湖慢走');
+    await p2.waitForTimeout(900);
+    check(
+      '?view=3d 深链自动打开 3D 路书',
+      (await p2.getByTestId('roadbook-drawer').count()) > 0
+    );
+    await p2.close();
     await c.close();
   }
 

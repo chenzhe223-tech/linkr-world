@@ -4,6 +4,8 @@
 // 旅行配色与穿搭建议。所有气候与票价数据来自公开资料核实（详见各来源行）。
 // 旅行状态色遵循品牌手册 v2 规则：进入某目的地，Aurora 渐变的终点色切换为该城市状态色。
 
+import { ALL_CITY_BY_KEY } from './citiesAll';
+
 export type CityId =
   | 'shanghai'
   | 'beijing'
@@ -906,8 +908,55 @@ export const CITY_BY_ID: Record<CityId, CityInfo> = Object.fromEntries(
   CITIES.map((c) => [c.id, c])
 ) as Record<CityId, CityInfo>;
 
+/**
+ * 全量城市兜底：不在精选 13 城里的城市（拉萨/呼伦贝尔……）从 citiesAll 合成一份轻档案，
+ * 坐标/省份/名称是真实的，风格字段给通用默认值 —— 目的是让选城、地图、标题、引擎
+ * 对任意城市都不断链；深度内容交给 AI 全量规划。
+ */
+function synthCity(id: string): CityInfo | undefined {
+  const spot = ALL_CITY_BY_KEY.get(id);
+  if (!spot) return undefined;
+  return {
+    id: id as CityId,
+    name: spot.name,
+    nameEn: spot.name,
+    province: spot.province,
+    lat: spot.lat,
+    lng: spot.lng,
+    stateColor: '#46628A',
+    stateColorName: '钢蓝',
+    character: ['待探索'],
+    intro: `${spot.province}·${spot.name}，用脚步把这座城读成自己的一页。`,
+    slogan: { title: `${spot.name}慢慢走`, sub: '全量城市 · 由 AI 把它排成行程' },
+    climate: {
+      highC: 24,
+      lowC: 14,
+      note: '常年均值估算口径，出行前请以目的地实况天气为准',
+    },
+    themes: [],
+    palette: [
+      { hex: '#46628A', name: '钢蓝', use: '行程主色' },
+      { hex: '#C8862F', name: '赭石', use: '高亮与按钮' },
+      { hex: '#8A9A8F', name: '雾青', use: '辅助底色' },
+    ],
+    outfit: {
+      summary: {
+        spring: '薄外套加长袖，早晚温差大带一件可叠穿的。',
+        summer: '透气短袖加防晒，去高原或海边备一件防风外套。',
+        autumn: '长袖加夹克，是大部分城市最舒服的季节。',
+        winter: '厚外套为主，北方城市注意防风保暖。',
+      },
+      items: [
+        { piece: '外套', detail: '可叠穿的一件，应付温差与室内空调' },
+        { piece: '好走的鞋', detail: '日均步行 15000 起，鞋比裙子重要' },
+      ],
+    },
+    transport: '市内以公共交通加步行为主；跨城段由行程的大交通账本统一排。',
+  };
+}
+
 export function getCity(id: string): CityInfo | undefined {
-  return (CITY_BY_ID as Record<string, CityInfo | undefined>)[id];
+  return (CITY_BY_ID as Record<string, CityInfo | undefined>)[id] ?? synthCity(id);
 }
 
 /** 首页城市选择器的展示顺序 */
@@ -927,7 +976,7 @@ interface MonthTemp {
   lo: number;
 }
 
-export const MONTHLY_CLIMATE: Record<CityId, MonthTemp[]> = {
+export const MONTHLY_CLIMATE: Record<string, MonthTemp[]> = {
   //           1月     2月     3月     4月     5月     6月     7月     8月     9月     10月    11月    12月
   shanghai: [
     { hi: 8, lo: 1 }, { hi: 10, lo: 3 }, { hi: 14, lo: 7 }, { hi: 20, lo: 12 },
@@ -1009,8 +1058,12 @@ export interface MonthClimate {
 /** 某城某月（1–12）的常年气温；越界月份收敛到 1 / 12，不抛错 */
 export function climateOfMonth(city: CityInfo, month1to12: number): MonthClimate {
   const m = Math.min(12, Math.max(1, Math.round(month1to12) || 1));
-  const row = MONTHLY_CLIMATE[city.id][m - 1]!;
-  return { month: m, highC: row.hi, lowC: row.lo };
+  const table = MONTHLY_CLIMATE[city.id];
+  const row = table ? table[m - 1] : undefined;
+  if (row) return { month: m, highC: row.hi, lowC: row.lo };
+  // 全量城市（synthCity）没有逐月气候表：回落到城市档案里的常年均值（估算口径），
+  // 不杜撰逐月值、也不让 undefined[m] 把整页崩掉
+  return { month: m, highC: city.climate.highC, lowC: city.climate.lowC };
 }
 
 /** 用户现在所在的月份（1–12），页面月份标签随它走 */

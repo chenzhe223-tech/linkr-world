@@ -13,6 +13,17 @@ const OUT_FILE = join(DIST, 'linkr-world.html');
 const assetsDir = join(DIST, 'assets');
 const files = readdirSync(assetsDir);
 
+// 防呆：inlineDynamicImports 下产物应只有 1 个 JS 分片。
+// --emptyOutDir false 会残留旧构建的分片，按体积挑「最大 JS」可能挑到旧包（2026-11-29 实测踩坑）。
+// 有多个 JS 时宁可报错，提示先清 dist/assets 下的 js/css（photos 不受影响）。
+const jsFiles = files.filter((f) => f.endsWith('.js'));
+if (jsFiles.length > 1) {
+  throw new Error(
+    `dist/assets 里有 ${jsFiles.length} 个 JS 分片（${jsFiles.join(', ')}），疑似旧构建残留。` +
+      '请先删除 dist/assets/*.js 与 *.css 再重新 vite build（dist/photos 不要动）。'
+  );
+}
+
 const pick = (re, what) => {
   const hit = files.filter((f) => re.test(f));
   if (hit.length === 0) throw new Error(`找不到${what}产物`);

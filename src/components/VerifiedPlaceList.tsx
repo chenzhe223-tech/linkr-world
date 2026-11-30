@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import type { Trip } from '../lib/types';
 import { placeView, tripPlacesOfCity } from '../data/tripData';
-import { CITY_ID_BY_NAME, dayItems, placesInTrip } from '../lib/tripMath';
-import type { CityId } from '../data/cities';
+import { getCity } from '../data/cities';
+import { dayCityId, dayItems, placesInTrip, tripCityIds } from '../lib/tripMath';
 
 interface PlaceListProps {
   trip: Trip;
@@ -10,11 +11,21 @@ interface PlaceListProps {
   onSelectItem: (id: string) => void;
 }
 
+/** 可选推荐默认只露 8 个，其余折叠（信息少而精，数据不丢） */
+const SPARE_DEFAULT = 8;
+
 export function PlaceList({ trip, selectedDay, selectedItemId, onSelectItem }: PlaceListProps) {
+  const [spareOpen, setSpareOpen] = useState(false);
   const dayList = dayItems(trip.items, selectedDay);
   const used = placesInTrip(trip);
-  const cityId = (CITY_ID_BY_NAME[trip.destination] ?? 'shanghai') as CityId;
-  const spare = tripPlacesOfCity(cityId).filter((p) => !trip.items.some((i) => i.placeId === p.id));
+  // 当天城市优先；转场日退到全程城市。匹配不到就空状态，绝不回退无关城市
+  const dayCity = dayCityId(trip, selectedDay);
+  const cityName = dayCity ? getCity(dayCity)?.name ?? '' : '';
+  const spare = dayCity
+    ? tripPlacesOfCity(dayCity).filter((p) => !trip.items.some((i) => i.placeId === p.id))
+    : [];
+  const spareShown = spareOpen ? spare : spare.slice(0, SPARE_DEFAULT);
+  const cityCount = tripCityIds(trip).length;
 
   return (
     <div>
@@ -25,7 +36,11 @@ export function PlaceList({ trip, selectedDay, selectedItemId, onSelectItem }: P
       <ul className="place-list">
         {dayList.length === 0 ? (
           <li>
-            <p className="place-empty">这一天还没有地点。</p>
+            <p className="place-empty">
+              {cityName
+                ? `这一天还没有${cityName}的地点。`
+                : '这一天还没有地点。'}
+            </p>
           </li>
         ) : null}
         {dayList.map((item) => {
@@ -72,35 +87,49 @@ export function PlaceList({ trip, selectedDay, selectedItemId, onSelectItem }: P
           <b>{used.length}</b>
           涉及地点
         </span>
-      </div>
-
-      <div className="tip-note">
-        <span className="ico" aria-hidden="true">
-          ※
-        </span>
-        <span>
-          开放时间与票价按官方公示口径整理，节假日与临时公告可能调整，
-          <strong>出发前在景区官方小程序再确认一次</strong>。
-        </span>
+        {cityCount > 1 ? (
+          <span className="mc">
+            <b>{cityCount}</b>
+            座城市
+          </span>
+        ) : null}
       </div>
 
       {spare.length > 0 ? (
         <>
           <p className="block-title" style={{ marginTop: 22, marginBottom: 10 }}>
-            {trip.destination}还有 {spare.length} 处可选
+            {cityName ? `「${cityName}」` : ''}还有 {spare.length} 处可选
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {spare.map((p) => (
+            {spareShown.map((p) => (
               <span className="chip" key={p.id} title={`${p.nameEn} · ${p.district}`}>
                 {p.name}
               </span>
             ))}
           </div>
+          {spare.length > SPARE_DEFAULT ? (
+            <button
+              type="button"
+              className="spare-toggle"
+              onClick={() => setSpareOpen((v) => !v)}
+              aria-expanded={spareOpen}
+            >
+              {spareOpen ? '收起' : `展开全部（${spare.length}）`}
+            </button>
+          ) : null}
           <p className="tiny-note">
             用日程下方的"加一个体验块"可以把其中任意一处排进某一天。
           </p>
         </>
-      ) : null}
+      ) : dayCity ? (
+        <p className="tiny-note" style={{ marginTop: 16 }}>
+          {cityName}的可选地点都已排进行程。
+        </p>
+      ) : (
+        <p className="tiny-note" style={{ marginTop: 16 }}>
+          当前行程没有可匹配的城市，暂不提供额外推荐。
+        </p>
+      )}
     </div>
   );
 }

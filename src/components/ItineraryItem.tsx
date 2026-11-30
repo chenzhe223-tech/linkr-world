@@ -17,6 +17,8 @@ interface ItineraryItemProps {
   /** 当前城市（照片兜底用） */
   cityId?: string;
   isSelected: boolean;
+  /** P0-3：非核心体验默认收起（保留在 DOM，零高折叠） */
+  tucked?: boolean;
   onSelect: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -27,6 +29,7 @@ export function ItineraryItemRow({
   place,
   cityId,
   isSelected,
+  tucked,
   onSelect,
   onEdit,
   onDelete,
@@ -35,7 +38,7 @@ export function ItineraryItemRow({
   const badge = FOOD_BADGE[place.kind];
 
   return (
-    <li className={`tl-item${isSelected ? ' is-selected' : ''}`}>
+    <li className={`tl-item${isSelected ? ' is-selected' : ''}${tucked ? ' is-tucked' : ''}`}>
       <div className="tl-gutter">
         <div className="tl-time">{item.time}</div>
         <div className="tl-slot">{SLOT_LABEL[item.slot]}</div>

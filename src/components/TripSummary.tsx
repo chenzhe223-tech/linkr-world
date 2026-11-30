@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CostCategory, Trip } from '../lib/types';
 import type { CityRates } from '../data/cityRates';
 import {
@@ -50,6 +51,10 @@ export function TripSummary({
 }: TripSummaryProps) {
   const maxDayCost = Math.max(1, ...budget.perDay);
   const dateRange = `${trip.days[0]?.date ?? ''} – ${trip.days[trip.days.length - 1]?.date ?? ''}`;
+  // P0-3/P0-5：分项、计算口径、费率说明默认收起，核心数字常驻
+  const [rowsOpen, setRowsOpen] = useState(false);
+  const [basisOpen, setBasisOpen] = useState(false);
+  const [perdayOpen, setPerdayOpen] = useState(false);
 
   return (
     <div className="left-inner">
@@ -79,18 +84,8 @@ export function TripSummary({
             </div>
           ) : null}
           <div className="fact-row">
-            <dt>同行</dt>
-            <dd>
-              {summary.companions} · {trip.travelers} 人
-            </dd>
-          </div>
-          <div className="fact-row">
             <dt>主题</dt>
             <dd>{summary.mood.themeEn}</dd>
-          </div>
-          <div className="fact-row">
-            <dt>行程块</dt>
-            <dd>{trip.items.length} 个</dd>
           </div>
         </dl>
 
@@ -108,7 +103,12 @@ export function TripSummary({
       </div>
 
       <div className="block" data-testid="budget-block">
-        <p className="block-title">预算 · 吃住行全包（估算区间）</p>
+        <p className="block-title">
+          总预算 · 全程全包（预估区间）
+          <span className="tier-chip" style={{ marginLeft: 8 }}>
+            预估
+          </span>
+        </p>
         <p className="allin-total num" data-testid="budget-range">
           {rangeText(allIn.low, allIn.high)}
         </p>
@@ -116,26 +116,38 @@ export function TripSummary({
           {trip.days.length} 天 {allIn.nights} 晚 · {trip.travelers} 人同行 ·{' '}
           <span className="tier-chip">{TIER_LABEL[allIn.tier]}</span>
           <br />
-          含往返大交通、住宿、三餐（含茶咖甜品）、门票体验与市内交通
+          含往返大交通、住宿、三餐（含茶咖甜品）、门票体验与市内交通。
+          大交通已含在总额内，下方票价账本只做核对与实价登记，不重复计费。
         </p>
 
-        <ul className="budget-rows" data-testid="budget-rows">
-          {allIn.rows.map((r) => (
-            <li key={r.key}>
-              <div className="br-top">
-                <span className="br-label">{r.label}</span>
-                <span className="br-amt num">{rangeText(r.low, r.high)}</span>
-              </div>
-              <p className="br-note">{r.note}</p>
-            </li>
-          ))}
-        </ul>
+        <button
+          type="button"
+          className="fold-sum"
+          aria-expanded={rowsOpen}
+          onClick={() => setRowsOpen((v) => !v)}
+          data-testid="budget-rows-toggle"
+        >
+          分项与计算口径（{allIn.rows.length} 项）
+        </button>
+        <div className={`fold-body${rowsOpen ? ' is-open' : ''}`}>
+          <ul className="budget-rows" data-testid="budget-rows">
+            {allIn.rows.map((r) => (
+              <li key={r.key}>
+                <div className="br-top">
+                  <span className="br-label">{r.label}</span>
+                  <span className="br-amt num">{rangeText(r.low, r.high)}</span>
+                </div>
+                <p className="br-note">{r.note}</p>
+              </li>
+            ))}
+          </ul>
 
-        <p className="tiny-note">
-          区间为估算：大交通按出发地到目的地的距离与当季票价走势推算，实时价格以 12306 与航司公示为准；
-          住宿与餐饮按 {cityRates.stayPerNight[0]}–{cityRates.stayPerNight[1]} 元/晚、
-          {cityRates.mealPerDay[0]}–{cityRates.mealPerDay[1]} 元/天的当地参考价，再按档位缩放。
-        </p>
+          <p className="tiny-note">
+            区间为估算：大交通按出发地到目的地的距离与当季票价走势推算，实时价格以 12306 与航司公示为准；
+            住宿与餐饮按 {cityRates.stayPerNight[0]}–{cityRates.stayPerNight[1]} 元/晚、
+            {cityRates.mealPerDay[0]}–{cityRates.mealPerDay[1]} 元/天的当地参考价，再按档位缩放。
+          </p>
+        </div>
       </div>
 
       <div className="block" data-testid="intercity-block">
@@ -171,11 +183,21 @@ export function TripSummary({
                 </li>
               ))}
             </ul>
-            <p className="tc-basis">
-              推荐方式往返合计约 {rangeText(intercity.roundTripLow, intercity.roundTripHigh)}／人。
-              <br />
-              {intercity.basis}
-            </p>
+            <button
+              type="button"
+              className="fold-sum"
+              aria-expanded={basisOpen}
+              onClick={() => setBasisOpen((v) => !v)}
+            >
+              价格口径与依据
+            </button>
+            <div className={`fold-body${basisOpen ? ' is-open' : ''}`}>
+              <p className="tc-basis">
+                推荐方式往返合计约 {rangeText(intercity.roundTripLow, intercity.roundTripHigh)}／人。
+                <br />
+                {intercity.basis}
+              </p>
+            </div>
           </div>
         ) : (
           <p className="budget-sub">
@@ -190,10 +212,9 @@ export function TripSummary({
           {formatCNY(budget.total)}
         </p>
         <p className="budget-sub">
-          行程内合计：门票/体验/购入 {formatCNY(budget.itemsTotal)} ＋ 市内交通估算{' '}
-          {formatCNY(budget.transitTotal)}
-          <br />
-          按天均摊约 {formatCNY(budget.avgPerDay)}／天（住宿与大交通见上方全包预算）
+          行程内已排项目合计（门票/体验/购入 {formatCNY(budget.itemsTotal)} ＋ 市内交通估算{' '}
+          {formatCNY(budget.transitTotal)}），按天均摊约 {formatCNY(budget.avgPerDay)}／天；
+          住宿与大交通见上方总预算，不重复计入。
         </p>
 
         <div
@@ -210,16 +231,6 @@ export function TripSummary({
             />
           ))}
         </div>
-
-        <ul className="cat-list">
-          {budget.byCategory.map((c) => (
-            <li key={c.key}>
-              <span className="swatch" style={{ background: CATEGORY_COLOR[c.key] }} />
-              <span className="name">{c.label}</span>
-              <span className="amt">{formatCNY(c.amount)}</span>
-            </li>
-          ))}
-        </ul>
 
         <ul className="perday-list">
           {trip.days.map((d) => {
@@ -250,9 +261,29 @@ export function TripSummary({
           })}
         </ul>
 
-        <p className="tiny-note">
-          市内交通按固定费率逐段估算：步行／骑行 ¥0，公交 ¥2，地铁 ¥4，网约车 ¥45。估算单列，不摊入行程块金额。
-        </p>
+        <button
+          type="button"
+          className="fold-sum"
+          aria-expanded={perdayOpen}
+          onClick={() => setPerdayOpen((v) => !v)}
+        >
+          分类明细与费率说明
+        </button>
+        <div className={`fold-body${perdayOpen ? ' is-open' : ''}`}>
+          <ul className="cat-list">
+            {budget.byCategory.map((c) => (
+              <li key={c.key}>
+                <span className="swatch" style={{ background: CATEGORY_COLOR[c.key] }} />
+                <span className="name">{c.label}</span>
+                <span className="amt">{formatCNY(c.amount)}</span>
+              </li>
+            ))}
+          </ul>
+
+          <p className="tiny-note">
+            市内交通按固定费率逐段估算：步行／骑行 ¥0，公交 ¥2，地铁 ¥4，网约车 ¥45。估算单列，不摊入行程块金额。
+          </p>
+        </div>
       </div>
     </div>
   );

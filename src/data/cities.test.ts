@@ -18,7 +18,8 @@ import {
 } from './cities';
 import { buildMood } from '../lib/mood';
 import { summarizePrompt } from '../lib/tripMath';
-import { createTrip, tripPlacesOfCity } from './tripData';
+import { tripPlacesOfCity } from './tripData';
+import { fixtureTrip as createTrip } from '../lib/testPlan';
 
 describe('逐月气候 · 数据不变量', () => {
   it('十座城市都有完整的 12 个月数据', () => {
@@ -95,6 +96,23 @@ describe('climateOfMonth · 取值与容错', () => {
         expect(climateOfMonth(c, m).highC).toBeGreaterThan(climateOfMonth(c, m).lowC);
       }
     }
+  });
+
+  // 回归：全量城市（synthCity，如昆明 c530100）没有逐月气候表，
+  // 曾经 MONTHLY_CLIMATE[id][10] 直接把 11 月的行程页崩成白屏
+  it('全量城市（无逐月表）不崩溃，回落到城市档案常年均值', () => {
+    const kunming = getCity('c530100');
+    expect(kunming, '昆明应能从全量城市库合成').toBeTruthy();
+    const km = kunming!;
+    expect(MONTHLY_CLIMATE[km.id], '昆明确无逐月表（才构成回归场景）').toBeUndefined();
+    for (let m = 1; m <= 12; m++) {
+      const r = climateOfMonth(km, m);
+      expect(r.month).toBe(m);
+      expect(r.highC).toBe(km.climate.highC);
+      expect(r.lowC).toBe(km.climate.lowC);
+    }
+    // 当时崩溃的月份：11 月（索引 10）
+    expect(Number.isFinite(climateOfMonth(km, 11).highC)).toBe(true);
   });
 });
 
