@@ -11,22 +11,23 @@ import { PLACES } from '../data/places';
 import { PLACE_PHOTO } from '../data/photos';
 import type { SkeletonLeg } from './types';
 
-/* ── Key 管理：用户自填优先，构建时内置兜底 ───────────────── */
+/* ── Key 管理：仅接受用户自有 Key，禁止打包共享密钥 ────────────── */
 
 const KEY_STORAGE = 'lrw-ds-key';
+let sessionKey = '';
 
 export function getAiKey(): string {
   try {
     const own = localStorage.getItem(KEY_STORAGE)?.trim();
     if (own) return own;
   } catch {
-    /* 隐私模式下 localStorage 不可用，走构建时内置 */
+    /* 隐私模式下仅使用本次会话内存 */
   }
-  const env = (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim();
-  return env ?? '';
+  return sessionKey;
 }
 
 export function setAiKey(key: string) {
+  sessionKey = key.trim();
   try {
     if (key.trim()) localStorage.setItem(KEY_STORAGE, key.trim());
     else localStorage.removeItem(KEY_STORAGE);

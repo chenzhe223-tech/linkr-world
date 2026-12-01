@@ -5,7 +5,7 @@
 //  · 1:1 装配：AI 的每一天、每一块不删不改（AI 是唯一内容源）；
 //  · 同一天按时间升序组织（乱序输入也排对）；
 //  · 费用 / 交通文案解析成数字（区间取中位、免费 = 0、解析不出不编造）；
-//  · 点位优先匹配地点库真实地点；匹配不上登记「AI 示意点位」（坐标示意、状态 check、来源如实）；
+//  · 点位优先匹配地点库真实地点；匹配不上登记「AI 待核验点位」（无坐标、状态 check、来源如实）；
 //  · 餐饮 / 酒馆角标按标题嗅探（咖啡 / 茶 / 甜品 / 酒吧）；
 //  · 到离预计时间与返程方案进入旅程闭环（journey）。
 import { describe, expect, it } from 'vitest';
@@ -124,7 +124,7 @@ describe('成稿 · 字段解析（不编造）', () => {
   });
 });
 
-describe('成稿 · 点位解析（真实地点优先，示意点位如实标注）', () => {
+describe('成稿 · 点位解析（真实地点优先，待核验点位如实标注）', () => {
   it('命中地点库的块用真实点位（坐标 / 照片可用）', () => {
     const plan = makePlanFromDays([
       {
@@ -139,7 +139,7 @@ describe('成稿 · 点位解析（真实地点优先，示意点位如实标注
     expect(p.source).not.toContain('AI 行程建议');
   });
 
-  it('匹配不上的块登记示意点位：状态 check、来源如实、坐标在城市附近', () => {
+  it('匹配不上的块登记待核验点位：状态 check、来源如实、无坐标', () => {
     const plan = makePlanFromDays([
       {
         city: '大理',
@@ -150,8 +150,22 @@ describe('成稿 · 点位解析（真实地点优先，示意点位如实标注
     const p = placeView(trip.items[0].placeId)!;
     expect(p.status).toBe('check');
     expect(p.source).toContain('AI 行程建议');
-    expect(p.source).toContain('示意');
-    expect(Math.abs(p.lat - 25.6)).toBeLessThan(1);
+    expect(p.source).toContain('待核验');
+    expect(Number.isFinite(p.lat)).toBe(false);
+    expect(Number.isFinite(p.lng)).toBe(false);
+  });
+
+  it('包含景点名称的其他商户不能继承景点坐标', () => {
+    const plan = makePlanFromDays([{ city: '大理', blocks: [
+      fixtureBlock('morning', '09:00–11:00', 'food', '大理古城某咖啡店'),
+      fixtureBlock('afternoon', '14:00–15:00', 'attraction', '大理古城'),
+    ] }]);
+    const trip = aiPlanToTrip(plan, { startDate: '2026-12-11', route: ['dali'] });
+    const unknown = placeView(trip.items[0].placeId)!;
+    expect(unknown.status).toBe('check');
+    expect(Number.isFinite(unknown.lat)).toBe(false);
+    expect(placeView(trip.items[1].placeId)?.name).toBe('大理古城');
+    expect(Number.isFinite(placeView(trip.items[1].placeId)?.lat)).toBe(true);
   });
 
   it('餐饮角标按标题嗅探：咖啡 / 茶 / 甜品 / 酒吧各归各类', () => {

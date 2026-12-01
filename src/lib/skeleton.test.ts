@@ -8,8 +8,8 @@ import {
   transitCityNames,
   withService,
 } from './skeleton';
-import { planFromSkeleton } from './journey';
-import type { LegService, SkeletonLeg } from './types';
+import { planFromSkeleton, skeletonCityWindows, spanOfTime, activityIssues } from './journey';
+import type { LegService, SkeletonLeg, TripLeg, DayBudget, ItineraryItem } from './types';
 
 /** 用户原话（这次改造的验收基准） */
 const USER_TEXT =
@@ -167,5 +167,67 @@ describe('逐日窗口：按真实班次算可玩时间', () => {
     expect(w[2].transfer).toBe(false);
     expect(w[2].freeFrom).toBe(8 * 60);
     expect(w[2].freeTo).toBe(21 * 60);
+  });
+});
+
+
+describe('P0 abbreviated return date', () => {
+  it('recognizes a return on the 13th rather than the prior transfer day', () => {
+    const legs = parseLegsFromText('12月10日从上海飞昆明，第二天17:00飞腾冲，玩到13日返程', { startDate: '2026-12-10', origin: '上海' });
+    expect(legs.map(l => l.dateISO)).toEqual(['2026-12-10','2026-12-11','2026-12-13']);
+    expect(skeletonSpan(legs).days).toBe(4);
+  });
+  it('does not invent an impossible February return date', () => {
+    const legs = parseLegsFromText('2月10日从上海飞昆明，第二天飞腾冲，玩到31日返程', { startDate: '2026-02-10', origin: '上海' });
+    expect(legs).toHaveLength(2);
+  });
+});
+
+
+describe('P0 city-specific availability windows', () => {
+  const leg = (id:string, dayIndex:number, from:string, to:string, startMin:number,endMin:number,confirmed=true):TripLeg => ({
+    id,dayIndex,from,to,startMin,endMin,confirmed,kind:'intercity',dateISO:'2026-12-11',mode:'飞机',
+    hubStartMin:startMin+90,hubEndMin:endMin-60,minutes:endMin-startMin-150,
+    accessBefore:90,accessAfter:60,fare:null,time:'',hubTime:'',basis:'test fixture',overnight:endMin>=1440
+  });
+  it('preserves Kunming morning and Tengchong evening separately', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',1,'昆明','腾冲',930,1155)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([{lo:510,hi:900,city:'昆明'},{lo:1185,hi:1350,city:'腾冲'}]);
+  });
+  it('does not schedule during an overnight journey', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,2100)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([{lo:690,hi:1350,city:'昆明'}]);
+  });
+  it('does not claim an available window on an unselected transfer day', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',1,'昆明','腾冲',930,1155,false)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([]);
+  });
+  it('retains a tentative full day after an unselected arrival', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500,false)];
+    expect(skeletonCityWindows(legs,1,'上海').windows).toEqual([{lo:510,hi:1350,city:'昆明',tentative:true}]);
+  });
+  it('keeps only destination time before returning home', () => {
+    const legs=[leg('a',0,'上海','昆明',1140,1500),leg('b',2,'昆明','上海',930,1155)];
+    expect(skeletonCityWindows(legs,2,'上海').windows).toEqual([{lo:510,hi:900,city:'昆明'}]);
+  });
+});
+
+describe('P0 strict activity time validation', () => {
+  const day = {dayIndex:1,role:'transit',windows:[{lo:510,hi:900},{lo:1185,hi:1350}]} as DayBudget;
+  const item = (time:string) => ({time,dayIndex:1} as ItineraryItem);
+  it('rejects invalid or reversed clocks', () => {
+    for (const time of ['25:00–26:00','09:75–11:00','11:00–09:00','09:00','09:00–09:00']) {
+      expect(spanOfTime(time)).toBeNull();
+      expect(activityIssues(day,[item(time)])[0].code).toBe('activity-invalid-time');
+    }
+  });
+  it('blocks an activity inside the intercity travel gap', () => {
+    expect(activityIssues(day,[item('16:00–17:00')])[0].severity).toBe('block');
+  });
+  it('warns when an otherwise valid window is tentative', () => {
+    expect(activityIssues({...day,windows:[{lo:510,hi:900,tentative:true}]},[item('09:00–10:00')])[0].code).toBe('activity-unconfirmed-window');
+  });
+  it('accepts valid ranges wholly inside a confirmed window', () => {
+    expect(activityIssues(day,[item('09:00–10:00')])).toEqual([]);
   });
 });

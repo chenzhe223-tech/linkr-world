@@ -6,7 +6,7 @@
 // 装配契约：
 //   1) AI 建议的每一天、每一块 1:1 装进行程，不删块、不改写内容（AI 是唯一内容源）；
 //   2) 点位解析优先匹配地点库真实地点（拿到真实坐标与照片）；匹配不上就登记
-//      「AI 示意点位」——坐标为示意位置、状态 check、来源如实标注，绝不假装精确；
+//      「AI 待核验点位」——无坐标、状态 check，不参与地图定位；
 //   3) 费用 / 交通从 AI 文案解析成数字（区间取中位），解析不出就是 0，不编造；
 //   4) 同一天的块按时间升序组织；日期从出发日逐日顺延；
 //   5) 旅行闭环（去程 / 城际 / 返程、到离时刻、返程工作日方案）由 journey 引擎推导。
@@ -282,51 +282,37 @@ function normName(s: string): string {
   return s.replace(/[\s・·．.、,，()（）[\]【】:：'"“”]/g, '').toLowerCase();
 }
 
-/** 登记 AI 示意点位（坐标为示意位置，来源如实标注） */
+/** 登记 AI 待核验点位；缺失坐标用非有限数表示，不生成虚假位置。 */
 function registerAiPlace(cityId: string, title: string, kind: string, tip: string): Place {
   const id = `ai-${hashStr(`${cityId}|${title}`).toString(36)}`;
   const exist = PLACE_VIEW[id] ?? CUSTOM_PLACES[id];
   if (exist) return exist;
   const city = getCity(cityId as CityId);
-  const h = hashStr(title);
-  const spread = 0.012 + (h % 17) / 2800;
-  const angle = ((h >> 5) % 360) * (Math.PI / 180);
   const place: Place = {
     id,
     cityId,
     name: title,
     nameEn: '',
     district: city?.name ?? 'AI 建议点位',
-    lat: (city?.lat ?? 30) + Math.sin(angle) * spread,
-    lng: (city?.lng ?? 110) + Math.cos(angle) * spread * 1.2,
+    lat: Number.NaN,
+    lng: Number.NaN,
     status: 'check',
     kind,
     ticket: 0,
     hours: '以官方公示为准（AI 建议点位）',
     tip: tip || '来自 AI 行程建议的点位，出发前确认地址与营业状态。',
-    source: 'AI 行程建议（坐标为示意位置）',
+    source: 'AI 行程建议（地址及坐标待核验）',
   };
   PLACE_VIEW[id] = place;
   return place;
 }
 
-/** AI 行程块标题 → 地点库真实地点（精确命中优先；宽松匹配按「包含」且长度最贴近的） */
+/** Only unique exact normalized names can inherit a catalog location. */
 function matchRealPlace(cityId: string, title: string): Place | undefined {
   const t = normName(title);
   if (t.length < 2) return undefined;
-  let best: { place: Place; score: number; dist: number } | null = null;
-  for (const raw of placesOfCity(cityId as CityId)) {
-    const n = normName(raw.name);
-    if (n.length < 2) continue;
-    // 0 = 精确同名；1 = 地点名是标题子串（标题更长）；2 = 标题是地点名子串（地点更长）
-    const score = t === n ? 0 : t.includes(n) ? 1 : n.includes(t) ? 2 : -1;
-    if (score < 0) continue;
-    const dist = Math.abs(n.length - t.length);
-    if (!best || score < best.score || (score === best.score && dist < best.dist)) {
-      best = { place: toTripPlace(raw), score, dist };
-    }
-  }
-  return best?.place;
+  const matches = placesOfCity(cityId as CityId).filter(raw => normName(raw.name) === t);
+  return matches.length === 1 ? toTripPlace(matches[0]) : undefined;
 }
 
 /** 把到访城市的真实地点登记进展示视图（地图与照片才找得到点） */
@@ -441,6 +427,7 @@ export function aiPlanToTrip(plan: AiPlan, opts: AiTripOptions = {}): Trip {
         slot: (b.slot ?? 'afternoon') as TimeSlot,
         time: b.time || '09:00–11:00',
         placeId: place.id,
+        cityId: cityKey,
         note: b.tip ? `${b.tip}${b.desc ? ` · ${b.desc}` : ''}` : b.desc,
         transit: parseTransit(b.transport),
         cost,

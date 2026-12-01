@@ -20,7 +20,7 @@ export interface Place {
   nameEn: string;
   /** 行政区／片区 */
   district: string;
-  /** 纬度（WGS84，示意地图排布用） */
+  /** 纬度（WGS84）；未核验点位使用 NaN，禁止用于地图定位。 */
   lat: number;
   lng: number;
   status: PlaceStatus;
@@ -43,6 +43,8 @@ export interface ItineraryItem {
   /** 展示用时段，如 "09:30–11:30" */
   time: string;
   placeId: string;
+  /** Optional for older saved itineraries. */
+  cityId?: string;
   /** 体验提示 */
   note: string;
   /** 通勤方式与时长 */
@@ -125,6 +127,10 @@ export type JourneyRole = 'departure' | 'full' | 'transit' | 'return';
 export interface Span {
   lo: number;
   hi: number;
+  /** City for skeleton-driven windows; legacy estimates have no per-window city. */
+  city?: string;
+  /** Provisional window when an earlier transport service is not confirmed. */
+  tentative?: boolean;
 }
 
 /** 单日时间预算：窗口 → 扣掉必要项 → 实际可游玩 */
@@ -166,6 +172,8 @@ export interface FeasibilityIssue {
     | 'not-enough-play-time'
     | 'activity-before-arrival'
     | 'activity-after-return'
+    | 'activity-invalid-time'
+    | 'activity-unconfirmed-window'
     | 'activity-outside-window'
     | 'leg-overlap';
   severity: 'warn' | 'block';

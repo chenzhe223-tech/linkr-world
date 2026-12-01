@@ -237,6 +237,18 @@ export function parseLegsFromText(
     // 返程句：「13日返程」「玩到13号回来」
     const isReturn = /返程|回程|回来|返回|飞回|回上海|回家/.test(clause);
     if (isReturn) {
+      // Same-month shorthand such as "玩到13日返程": never reuse the previous transfer date silently.
+      const short = !absDate && lastDate ? clause.match(/(?:^|[^\d])(\d{1,2})[日号](?=返程|回程|回来|返回|飞回)/) : null;
+      if (short) {
+        const candidate = lastDate.slice(0, 8) + pad2(Number(short[1]));
+        const check = new Date(candidate + 'T00:00:00Z');
+        if (Number.isFinite(check.getTime()) && check.toISOString().slice(0, 10) === candidate && candidate >= lastDate) {
+          lastDate = candidate;
+        } else {
+          // Ambiguous or impossible date: do not invent a return segment.
+          continue;
+        }
+      }
       const from = cities.length > 0 ? cities[0].name : lastCity;
       const home = origin || (legs.length > 0 ? legs[0].from : '');
       const to = home || (cities.length >= 2 ? cities[cities.length - 1].name : '');

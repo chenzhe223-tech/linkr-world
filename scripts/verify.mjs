@@ -5,7 +5,9 @@
 //       这样换数据不会让验收脚本失真（只验证逻辑与不变量）。
 //
 // 运行：PLAYWRIGHT_CORE=<绝对路径> node scripts/verify.mjs
+import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PW =
@@ -17,8 +19,8 @@ if (!chromium) throw new Error('无法从 playwright-core 取到 chromium，检�
 
 const BASE =
   process.env.BASE_URL ||
-  pathToFileURL(`${process.cwd()}\\dist\\linkr-world.html`).href;
-const OUT = 'qa';
+  pathToFileURL(resolve('dist', 'linkr-world.html')).href;
+const OUT = process.env.QA_OUT || 'qa';
 mkdirSync(OUT, { recursive: true });
 
 const CITIES = ['上海', '北京', '苏州', '杭州', '无锡', '普洱', '西双版纳', '大理', '腾冲', '丽江', '西安', '泉州', '成都'];
@@ -84,6 +86,7 @@ async function openForm(page) {
  */
 async function installAiStub(page) {
   await page.evaluate(() => {
+    localStorage.setItem('lrw-ds-key', 'test-only');
     window.__aiReqs = [];
     if (window.__aiStubInstalled) return;
     window.__aiStubInstalled = true;
@@ -237,10 +240,64 @@ async function installAiStub(page) {
   });
 }
 
+/** 用受控响应重现两次航班查询乱序返回。 */
+async function verifyScheduleRace(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(BASE);
+    await openForm(page);
+    await page.locator('#tp-origin').fill('上海');
+    await page.locator('#tp-date').fill('2026-12-10');
+    await page.locator('#wish').fill('12月10日从上海飞昆明，当晚在昆明落脚，第二天下午飞腾冲');
+    const leg = page.getByTestId('skeleton-leg-0');
+    await leg.waitFor();
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.pendingSchedules = {};
+      window.fetch = (url, init) => {
+        if (!String(url).includes('/api/schedule/')) return original(url, init);
+        const date = new URL(url, location.href).searchParams.get('date');
+        return new Promise(resolve => {
+          window.pendingSchedules[date] = () => resolve(Response.json({
+            ok: true, source: 'skiplagged', options: [{
+              no: 'TEST' + date.slice(-2), fromCode: 'PVG', toCode: 'KMG',
+              depISO: date + 'T09:00', arrISO: date + 'T12:30',
+            }],
+          }));
+        });
+      };
+    });
+    const query = page.getByTestId('skeleton-query-0');
+    await query.click();
+    await leg.getByLabel('出发日期').fill('2026-12-12');
+    await query.click();
+    await page.evaluate(() => window.pendingSchedules['2026-12-12']());
+    const option = page.getByTestId('skeleton-option-0-0');
+    await option.waitFor();
+    await page.evaluate(async () => {
+      window.pendingSchedules['2026-12-10']();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.match(await option.innerText(), /TEST12/);
+    await option.click();
+    assert.match(await leg.locator('.sk-status').innerText(), /TEST12 09:00 → 12:30/);
+    check('改期后旧响应晚到，只能选择新日期的航班', true);
+  } finally {
+    await page.close();
+  }
+}
+
 async function run() {
   const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
     args: ['--no-proxy-server', '--disable-features=BlockInsecurePrivateNetworkRequests'],
   });
+
+  await verifyScheduleRace(browser);
+  if (process.argv.includes('--schedule-only')) {
+    await browser.close();
+    return;
+  }
 
   // ── 桌面 1440 · 首页 + 天数/日期联动 ─────────────────────
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 }, deviceScaleFactor: 1 });
@@ -2053,11 +2110,13 @@ async function run() {
   await pageM.locator('.mobile-tabbar .mtab', { hasText: '地图' }).click();
   await pageM.waitForTimeout(400);
   check('切到「地图」栏后路线栏可见', await pageM.locator('.wb-col.right').isVisible());
+  const mappedIds = await pageM.locator('.map-host .cmap-pin').evaluateAll(pins => pins.map(pin => pin.dataset.placeId).sort());
   check(
-    '手机端地图可见且不塌陷（腾讯/示意底图双模式，按比例自适应）',
+    '手机地图仅标出上海书店行程中坐标已知的两个地点',
     (await pageM.locator('.map-host .cmap').count()) === 1 &&
       (await pageM.locator('.map-host .cmap-frame').boundingBox()).height > 160 &&
-      (await pageM.locator('.map-host .cmap-pin').count()) >= 3
+      mappedIds.join(',') === 'sh-bund,sh-sinan' &&
+      (await pageM.locator('.map-host [role=status]').innerText()).includes('2 处地点的坐标待确认')
   );
   check('地图栏不显示悬浮加号', !(await pageM.locator('.mobile-fab').isVisible()));
   await overflow(pageM, '手机 390 · 地图栏');
@@ -2107,7 +2166,7 @@ async function run() {
   });
   check(
     '手机端弹层是贴底全宽抽屉',
-    sheet.w === 390 && sheet.align === 'flex-end' && sheet.top >= 0 && sheet.bottom >= sheet.vh - 1,
+    sheet.w === 390 && sheet.top >= 0 && Math.abs(sheet.bottom - sheet.vh) <= 1,
     `宽 ${sheet.w} · 顶 ${sheet.top} · 底 ${sheet.bottom} / 视口 ${sheet.vh} · align ${sheet.align}`
   );
   check('抽屉带抓手', await pageM.locator('.sheet-grab').isVisible());
