@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AI_ENDPOINT,
+  AI_PROXY,
   attractionPhotoFor,
   buildAiPrompt,
   detectRouteFromText,
@@ -243,10 +244,30 @@ describe('requestAiPlan', () => {
         json: () => Promise.resolve(body),
       } as Response)) as unknown as typeof fetch;
 
-  it('没有 Key 时给出可读中文错误', async () => {
+  it('服务端未配置 Key 时给出可读中文错误，且不要求前端内置 Key', async () => {
+    const noKeyBody = {
+      ok: false,
+      reason: 'no-key',
+      message: '服务端尚未配置 DeepSeek Key',
+    };
     await expect(
-      requestAiPlan({ wish: 'x' }, { key: '', fetchFn: fetchStub(okBody) })
-    ).rejects.toThrow(/API Key/);
+      requestAiPlan({ wish: 'x' }, { key: '', fetchFn: fetchStub(noKeyBody, 503) })
+    ).rejects.toThrow(/Key/);
+  });
+
+  it('没填自己的 Key 时改走同源代理，Key 不经过浏览器', async () => {
+    let url = '';
+    const spy = ((u: string) => {
+      url = String(u);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(okBody),
+      } as Response);
+    }) as unknown as typeof fetch;
+    const plan = await requestAiPlan({ wish: 'x' }, { key: '', fetchFn: spy });
+    expect(url).toBe(AI_PROXY);
+    expect(plan.title).toBe('滇西 3 天');
   });
 
   it('成功返回归一后的全量计划；请求体带 response_format=json_object 与档位规则', async () => {

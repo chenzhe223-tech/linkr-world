@@ -214,7 +214,9 @@ async function installAiStub(page) {
     };
     window.fetch = (url, init) => {
       const u = String(url);
-      if (!u.includes('deepseek.com')) return origFetch(url, init);
+      // 用户未填 Key 时走同源 /api/ai/chat 代理；填了 Key 时直连 deepseek.com。
+      // 两条路径都要被桩接住，否则 E2E 会打真实模型（并烧真实额度）。
+      if (!u.includes('deepseek.com') && !u.includes('/api/ai/chat')) return origFetch(url, init);
       let body = {};
       try {
         body = init?.body ? JSON.parse(init.body) : {};

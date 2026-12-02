@@ -11,3 +11,7 @@ dist/
 # 飞常准密钥（服务端读取，不入库）
 site/_vf_token.txt
 site/.vf_token
+
+# AI 服务端代理：Key 与分享码只留本地，绝不入库
+site/_ds_token.txt
+site/_linkr_sharecode.txt

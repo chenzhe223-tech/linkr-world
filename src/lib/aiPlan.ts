@@ -11,19 +11,23 @@ import { PLACES } from '../data/places';
 import { PLACE_PHOTO } from '../data/photos';
 import type { SkeletonLeg } from './types';
 
-/* ── Key 管理：用户自填优先，构建时内置兜底 ───────────────── */
+/* ── Key 管理：绝不内置到前端产物 ─────────────────────────────
+ * 之前 VITE_DEEPSEEK_API_KEY 会被 Vite 内联进 index.html，公开后可被任何人
+ * 从网页源码 / 公开仓库里取走刷接口（2026-12-02 ¥92.97 事故）。
+ * 现在只认两条安全路径：
+ *   1. 页面里用户自己填的 Key（只存 localStorage，直连官方）；
+ *   2. 服务端 /api/ai/chat 代理（Key 只存在服务器文件里，带 sharecode + 限流）。
+ */
 
 const KEY_STORAGE = 'lrw-ds-key';
 
 export function getAiKey(): string {
   try {
-    const own = localStorage.getItem(KEY_STORAGE)?.trim();
-    if (own) return own;
+    return localStorage.getItem(KEY_STORAGE)?.trim() ?? '';
   } catch {
-    /* 隐私模式下 localStorage 不可用，走构建时内置 */
+    /* 隐私模式下 localStorage 不可用：走服务端代理，不内置任何 Key */
+    return '';
   }
-  const env = (import.meta.env.VITE_DEEPSEEK_API_KEY as string | undefined)?.trim();
-  return env ?? '';
 }
 
 export function setAiKey(key: string) {
@@ -599,6 +603,8 @@ export function parseAiPlan(raw: unknown, model = '', tier: AiPlanTier = 'comfor
 /* ── DeepSeek 调用 ───────────────────────────────────────── */
 
 export const AI_ENDPOINT = 'https://api.deepseek.com/chat/completions';
+/** 同源代理：服务端持有 Key，前端永远拿不到它 */
+export const AI_PROXY = '/api/ai/chat';
 export const AI_MODEL = 'deepseek-chat';
 
 export interface RequestAiOptions {
@@ -623,22 +629,35 @@ export async function requestAiPlan(
   input: AiPlanInput,
   opts: RequestAiOptions = {}
 ): Promise<AiPlan> {
-  const key = (opts.key ?? getAiKey()).trim();
-  if (!key) throw aiError('no-key', '还没有配置 DeepSeek API Key，配置后即可生成。');
+  const ownKey = (opts.key ?? getAiKey()).trim();
   const tier = opts.tier ?? 'comfort';
-
   const fetchFn = opts.fetchFn ?? fetch;
   const { system, user } = buildAiPrompt(input, tier);
 
+  // 用户自己填了 Key → 直连官方（Key 只在本次请求里，不落盘、不进产物）；
+  // 没填 → 走同源代理，Key 只在服务器上。
+  let url = AI_PROXY;
+  let shareCode = '';
+  try {
+    shareCode = new URLSearchParams(window.location.search).get('sharecode') ?? '';
+  } catch {
+    /* 非浏览器环境 */
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (ownKey) {
+    url = AI_ENDPOINT;
+    headers.Authorization = `Bearer ${ownKey}`;
+  } else if (shareCode) {
+    url += `?sharecode=${encodeURIComponent(shareCode)}`;
+  }
+
   let res: Response;
   try {
-    res = await fetchFn(AI_ENDPOINT, {
+    res = await fetchFn(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${key}`,
-      },
+      headers,
       signal: opts.signal,
+      // 发布网关会吞掉 URL 上的 sharecode，所以代理鉴权值放在 body 里再传一份。
       body: JSON.stringify({
         model: AI_MODEL,
         response_format: { type: 'json_object' },
@@ -648,12 +667,19 @@ export async function requestAiPlan(
           { role: 'system', content: system },
           { role: 'user', content: user },
         ],
+        ...(!ownKey && shareCode ? { sharecode: shareCode } : {}),
       }),
     });
   } catch {
     throw aiError('network', '网络连接失败，检查网络后重试。');
   }
 
+  if (res.status === 503 || res.status === 402) {
+    throw aiError('no-key', '服务端尚未配置 DeepSeek Key，请在「设置」里填自己的 Key。');
+  }
+  if (res.status === 403) {
+    throw aiError('auth', '分享链接已失效，请重新打开完整链接后再试。');
+  }
   if (res.status === 401) throw aiError('auth', 'API Key 无效或已过期，请更换 Key。');
   if (res.status === 429) throw aiError('rate', '请求太频繁或额度不足，稍后再试。');
   if (!res.ok) throw aiError('http', `AI 服务暂时不可用（${res.status}），稍后重试。`);

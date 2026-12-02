@@ -79,8 +79,8 @@ _DENY_EXT = {
     ".log", ".sh", ".bat", ".ps1", ".yml", ".yaml", ".pem", ".key",
 }
 _DENY_NAME = {
-    ".vf_token", "_vf_token.txt", "app.py", ".env", ".env.local",
-    "package.json", "tsconfig.json",
+    ".vf_token", "_vf_token.txt", "_ds_token.txt", "_linkr_sharecode.txt",
+    "app.py", ".env", ".env.local", "package.json", "tsconfig.json",
 }
 
 
@@ -93,6 +93,84 @@ def _static_denied(rel: str) -> bool:
     if name in _DENY_NAME:
         return True
     return os.path.splitext(name)[1] in _DENY_EXT
+
+
+# ── DeepSeek 服务端代理 ───────────────────────────────────────
+# 2026-12-02 事故：VITE_DEEPSEEK_API_KEY 被内联进前端 bundle 并推到公开仓库，
+# Key 被人捡走刷了 ¥92.97 / 4,280 次请求。现在 Key 只留在服务端文件/环境变量里，
+# 浏览器永远拿不到，且必须带 sharecode + 每 IP 限流。
+DS_ENDPOINT = os.environ.get(
+    "DEEPSEEK_ENDPOINT", "https://api.deepseek.com/chat/completions"
+).strip()
+AI_ALLOWED_MODELS = {"deepseek-chat", "deepseek-reasoner"}
+AI_RATE_LIMIT = 30          # 每 10 分钟最多 30 次（一次生成三档 = 3 次）
+AI_RATE_WINDOW = 600
+_ai_rate: dict[str, list[float]] = {}
+_ai_rate_lock = threading.Lock()
+
+
+def _read_server_secret(*names: str) -> str:
+    """只读同目录的私有文件；这些文件名全部在 _static_denied 里被拦。"""
+    for name in names:
+        path = os.path.join(BASE_DIR, name)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                return fh.read().strip()
+        except Exception:
+            continue
+    return ""
+
+
+DS_KEY = os.environ.get("DEEPSEEK_API_KEY", "").strip() or _read_server_secret("_ds_token.txt")
+DS_SHARECODE = os.environ.get("LINKR_SHARECODE", "").strip() or _read_server_secret("_linkr_sharecode.txt")
+
+
+def _ai_allow(ip: str) -> bool:
+    now = time.time()
+    with _ai_rate_lock:
+        hits = [t for t in _ai_rate.get(ip, []) if now - t < AI_RATE_WINDOW]
+        if len(hits) >= AI_RATE_LIMIT:
+            _ai_rate[ip] = hits
+            return False
+        hits.append(now)
+        _ai_rate[ip] = hits
+        if len(_ai_rate) > 500:  # 防止长期运行内存缓慢增长
+            for k in list(_ai_rate):
+                if not _ai_rate[k] or now - _ai_rate[k][-1] > AI_RATE_WINDOW:
+                    del _ai_rate[k]
+        return True
+
+
+def _client_ip(handler) -> str:
+    fwd = handler.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return handler.client_address[0] if handler.client_address else "unknown"
+
+
+def call_deepseek(payload: dict) -> tuple[int, bytes]:
+    req = urllib.request.Request(
+        DS_ENDPOINT,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {DS_KEY}",
+            "User-Agent": UA,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except Exception:
+        # 绝不回显异常文本（可能含 URL/凭据），只给中文通用文案
+        return 0, json.dumps(
+            {"ok": False, "reason": "network", "message": "AI 服务暂时连不上，稍后重试。"},
+            ensure_ascii=False,
+        ).encode("utf-8")
+
 
 CACHE_TTL_FLIGHT = 6 * 3600
 CACHE_TTL_TRAIN = 2 * 3600
@@ -796,6 +874,78 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        q = urllib.parse.parse_qs(parsed.query)
+
+        if path != "/api/ai/chat":
+            return self._json({"ok": False, "reason": "not-found", "message": "接口不存在"}, 404)
+
+        if not DS_KEY:
+            return self._json(
+                {
+                    "ok": False,
+                    "reason": "no-key",
+                    "message": "服务端尚未配置 DeepSeek Key，请在页面「设置」里填自己的 Key。",
+                },
+                503,
+            )
+
+        ip = _client_ip(self)
+        if not _ai_allow(ip):
+            return self._json(
+                {
+                    "ok": False,
+                    "reason": "rate",
+                    "message": "请求太频繁，请稍后再试（每 10 分钟最多 30 次 AI 请求）。",
+                },
+                429,
+            )
+
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except Exception:
+            size = 0
+        if size <= 0 or size > 200_000:
+            return self._json({"ok": False, "reason": "bad-request", "message": "请求体不合法"}, 400)
+        try:
+            payload = json.loads(self.rfile.read(size).decode("utf-8"))
+        except Exception:
+            return self._json({"ok": False, "reason": "bad-request", "message": "请求体不是合法 JSON"}, 400)
+        if not isinstance(payload, dict):
+            return self._json({"ok": False, "reason": "bad-request", "message": "请求体不合法"}, 400)
+
+        # 分享码校验：发布网关会吞掉 URL 上的 sharecode，所以前端会把它放进 body。
+        # 只有服务端文件/环境里配了才校验，防止链接外泄后被陌生人白嫖。
+        if DS_SHARECODE:
+            given = (
+                str(payload.get("sharecode") or "")
+                or (q.get("sharecode") or [""])[0]
+                or self.headers.get("X-Sharecode", "")
+            )
+            if given != DS_SHARECODE:
+                return self._json(
+                    {"ok": False, "reason": "bad-sharecode", "message": "分享链接已失效，请重新打开完整链接"},
+                    403,
+                )
+
+        if payload.get("model") not in AI_ALLOWED_MODELS:
+            return self._json({"ok": False, "reason": "bad-model", "message": "不支持的 AI 模型"}, 400)
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages:
+            return self._json({"ok": False, "reason": "bad-request", "message": "缺少对话内容"}, 400)
+        # 防止有人拿代理当免费万能 AI 接口刷 token
+        payload["max_tokens"] = min(int(payload.get("max_tokens") or 8000), 8000)
+        payload["stream"] = False
+
+        status, body = call_deepseek(payload)
+        if status == 0:
+            return self._json(
+                {"ok": False, "reason": "network", "message": "AI 服务暂时连不上，稍后重试。"}, 503
+            )
+        return self._send(status, body, "application/json; charset=utf-8")
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -806,6 +956,8 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "variflight": bool(VARIFLIGHT_TOKEN),
+                    "deepseek": bool(DS_KEY),
+                    "aiSharecode": bool(DS_SHARECODE),
                     "sources": ["variflight" if VARIFLIGHT_TOKEN else None, "skiplagged", "12306"],
                     "time": datetime.now(TZ_CN).isoformat(timespec="seconds"),
                 }
@@ -871,7 +1023,21 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception as e:
                         st, blen = -1, 0
                 probes[name] = {"status": st, "bytes": blen, "ms": int((time.time() - t0) * 1000)}
-            return self._json({"ok": True, "env": {"python": os.sys.version.split()[0], "variflight": bool(VARIFLIGHT_TOKEN)}, "probes": probes})
+            # sharecodeMatch 只回布尔值，绝不泄露分享码本身
+            given_sc = (q.get("sharecode") or [""])[0] or self.headers.get("X-Sharecode", "")
+            return self._json({
+                "ok": True,
+                "env": {
+                    "python": os.sys.version.split()[0],
+                    "variflight": bool(VARIFLIGHT_TOKEN),
+                    "deepseek": bool(DS_KEY),
+                    "aiSharecode": bool(DS_SHARECODE),
+                    "sharecodeLen": len(DS_SHARECODE),
+                    "givenSharecodeLen": len(given_sc),
+                    "sharecodeMatch": bool(DS_SHARECODE) and given_sc == DS_SHARECODE,
+                },
+                "probes": probes,
+            })
 
         if path == "/api/schedule/train":
             frm = (q.get("from") or [""])[0]
