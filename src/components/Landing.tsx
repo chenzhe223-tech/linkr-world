@@ -154,7 +154,7 @@ export function Landing(props: LandingProps) {
 
       <main className="landing-inner">
         <div className="landing-copy">
-          <p className="eyebrow on-blue">自由行 · AI 行程工作台</p>
+          <p className="eyebrow on-blue">自由行 · AI 行程工作台 <a href="https://chenzhe223-tech.github.io/studio/" style={{ color: 'inherit', fontSize: '12px', textTransform: 'none', letterSpacing: 0, whiteSpace: 'nowrap', marginLeft: 8 }}>By DAVYLAB</a></p>
           <h1>
             把一句旅行愿望，
             <br />
